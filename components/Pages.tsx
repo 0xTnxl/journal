@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type TouchEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import {
   edit,
   entries,
@@ -262,20 +262,45 @@ export default function Pages({ s }: { s: State }) {
   const recent = [...all].sort((a, b) => b.updated - a.updated);
   const topOf = (e: Entry) => e.members[e.members.length - 1].id;
 
-  // Claim sideways swipes so the browser doesn't treat them as "back"/"forward" navigation.
-  // Has to be a native non-passive listener: React's touch handlers can't preventDefault.
+  /*
+   * Swipe gestures use native listeners for two reasons:
+   *  - they must be non-passive to claim sideways swipes (otherwise the browser uses them for back/forward)
+   *  - the sheet under the finger is replaced when the turn starts, and the browser keeps sending the
+   *    rest of the gesture to that detached element, so move/end are attached to the touched element itself.
+   * They call the latest handlers through `gesture`, so they always see the current state.
+   */
+  const gesture = useRef({ start: onTouchStart, move: onTouchMove, end: onTouchEnd });
+  useLayoutEffect(() => {
+    gesture.current = { start: onTouchStart, move: onTouchMove, end: onTouchEnd };
+  });
   useEffect(() => {
     const el = bookRef.current;
     if (!el) return;
-    const move = (e: globalThis.TouchEvent) => {
-      const t = touch.current;
-      if (!t || !e.cancelable) return;
-      const dx = e.touches[0].clientX - t.x;
-      const dy = e.touches[0].clientY - t.y;
-      if (t.axis === "x" || (!t.axis && Math.abs(dx) >= 12 && Math.abs(dx) > Math.abs(dy) * 1.3)) e.preventDefault();
+    const start = (e: globalThis.TouchEvent) => {
+      gesture.current.start(e);
+      if (!touch.current) return;
+      const target = e.target as EventTarget;
+      const move = (ev: globalThis.TouchEvent) => {
+        const t = touch.current;
+        if (t && ev.cancelable) {
+          const dx = ev.touches[0].clientX - t.x;
+          const dy = ev.touches[0].clientY - t.y;
+          if (t.axis === "x" || (!t.axis && Math.abs(dx) >= 12 && Math.abs(dx) > Math.abs(dy) * 1.3)) ev.preventDefault();
+        }
+        gesture.current.move(ev);
+      };
+      const end = (ev: globalThis.TouchEvent) => {
+        target.removeEventListener("touchmove", move as EventListener);
+        target.removeEventListener("touchend", end as EventListener);
+        target.removeEventListener("touchcancel", end as EventListener);
+        gesture.current.end(ev);
+      };
+      target.addEventListener("touchmove", move as EventListener, { passive: false });
+      target.addEventListener("touchend", end as EventListener);
+      target.addEventListener("touchcancel", end as EventListener);
     };
-    el.addEventListener("touchmove", move, { passive: false });
-    return () => el.removeEventListener("touchmove", move);
+    el.addEventListener("touchstart", start, { passive: true });
+    return () => el.removeEventListener("touchstart", start);
   }, []);
 
   // always have a page to write on
@@ -572,10 +597,6 @@ export default function Pages({ s }: { s: State }) {
           <div
             ref={bookRef}
             className="notebook mx-auto h-full max-w-2xl touch-pan-y"
-            onTouchStart={onTouchStart}
-            onTouchMove={onTouchMove}
-            onTouchEnd={onTouchEnd}
-            onTouchCancel={onTouchEnd}
           >
             {others > 0 && <div className="under under-1" />}
             {others > 1 && <div className="under under-2" />}
