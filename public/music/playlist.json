@@ -1,3 +1,11 @@
 {
-  "tracks": []
+  "tracks": [
+    { "title": "Gymnopédie No. 1", "artist": "Satie · Robin Alciatore", "file": "satie-gymnopedie-1.mp3" },
+    { "title": "Prelude in C major, BWV 846", "artist": "Bach · Kimiko Ishizaka", "file": "bach-prelude-c-major.mp3" },
+    { "title": "Reverie", "artist": "Scott Buckley", "file": "buckley-reverie.mp3" },
+    { "title": "Gnossienne No. 1", "artist": "Satie · La Pianista", "file": "satie-gnossienne-1.mp3" },
+    { "title": "Nocturne in C-sharp minor, Op. posth.", "artist": "Chopin", "file": "chopin-nocturne-c-sharp-minor.mp3" },
+    { "title": "Clair de lune", "artist": "Debussy", "file": "debussy-clair-de-lune.mp3" },
+    { "title": "Nocturne Op. 32 No. 1", "artist": "Chopin · Constantin Stephan", "file": "chopin-nocturne-op32-1.mp3" }
+  ]
 }
