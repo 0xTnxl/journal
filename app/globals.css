@@ -46,6 +46,61 @@ button:disabled {
   color: var(--background);
 }
 
+/* comic strip bubbles */
+.bubble {
+  position: relative;
+  max-width: 85%;
+  border: 2px solid var(--foreground);
+  border-radius: 18px;
+  background: var(--background);
+  padding: 0.5rem 0.75rem;
+  line-height: 1.4;
+}
+.bubble::before,
+.bubble::after {
+  content: "";
+  position: absolute;
+}
+/* speech: pointed tail, bottom left */
+.says::before {
+  left: 20px;
+  top: 100%;
+  border-style: solid;
+  border-width: 12px 10px 0 0;
+  border-color: var(--foreground) transparent transparent;
+}
+.says::after {
+  left: 22px;
+  top: 100%;
+  margin-top: -3px;
+  border-style: solid;
+  border-width: 9px 7px 0 0;
+  border-color: var(--background) transparent transparent;
+}
+/* thought: cloud-ish, trail of little circles, bottom right */
+.thinks {
+  border-radius: 999px;
+  padding: 0.5rem 1rem;
+}
+.thinks::before,
+.thinks::after {
+  border: 2px solid var(--foreground);
+  border-radius: 50%;
+  background: var(--background);
+}
+.thinks::before {
+  right: 24px;
+  top: calc(100% + 3px);
+  width: 10px;
+  height: 10px;
+}
+.thinks::after {
+  right: 16px;
+  top: calc(100% + 15px);
+  width: 6px;
+  height: 6px;
+}
+
 @keyframes tear {
   to {
     transform: translate(18%, 10%) rotate(6deg);

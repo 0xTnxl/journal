@@ -2,7 +2,10 @@ import { useSyncExternalStore } from "react";
 
 export type Page = { id: string; text: string; created: number; updated: number; torn?: number };
 export type Task = { text: string; due?: string; done: boolean; doneAt?: number };
+export type Panel = { caption: string; says?: string; thinks?: string };
 export type Board = {
+  title?: string; // optional: boards made before the comic strip don't have these
+  strip?: Panel[];
   summary: string;
   tasks: Task[];
   events: { title: string; when?: string }[];

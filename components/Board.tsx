@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { refreshBoard } from "@/lib/board";
-import { toggleTask, type State } from "@/lib/store";
+import { toggleTask, type Panel, type State } from "@/lib/store";
 
 function ago(t: number) {
   const m = Math.round((Date.now() - t) / 60000);
@@ -21,6 +21,32 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+function Strip({ panels }: { panels: Panel[] }) {
+  return (
+    <div className="mb-8 grid gap-3 sm:grid-cols-2">
+      {panels.map((p, i) => (
+        <figure
+          key={i}
+          className={`relative flex min-h-44 flex-col gap-3 border-2 border-foreground p-3 ${
+            panels.length % 2 && i === panels.length - 1 ? "sm:col-span-2" : ""
+          }`}
+        >
+          {p.caption && (
+            <figcaption className="self-start border border-foreground px-2 py-1 text-xs uppercase tracking-wide">
+              {p.caption}
+            </figcaption>
+          )}
+          <div className="mt-auto flex flex-col gap-2 pb-5">
+            {p.says && <p className="bubble says self-start">{p.says}</p>}
+            {p.thinks && <p className="bubble thinks self-end italic">{p.thinks}</p>}
+          </div>
+          <span className="absolute right-2 bottom-1 text-xs text-mute">{i + 1}</span>
+        </figure>
+      ))}
+    </div>
+  );
+}
+
 export default function Board({ s }: { s: State }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -36,25 +62,34 @@ export default function Board({ s }: { s: State }) {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-2xl px-6 py-8">
         <div className="mb-6 flex items-center justify-between text-mute">
-          <span>{b ? `updated ${ago(b.at)} · refreshes every 12h` : "no board yet"}</span>
+          <span>{b ? `drawn ${ago(b.at)} · new episode every 12h` : "no episodes yet"}</span>
           <button className="px-2 py-1 hover:bg-foreground hover:text-background" onClick={refresh} disabled={busy}>
-            {busy ? "thinking…" : "refresh"}
+            {busy ? "drawing…" : "redraw"}
           </button>
         </div>
         {err && <p className="mb-6">{err}</p>}
 
         {!b && (
           <p className="text-mute">
-            {s.owner ? "Write a few pages. The board is built from them." : "Sign in to build the board from your pages."}
+            {s.owner
+              ? "Write a few pages and the first episode gets drawn from them."
+              : "Sign in and your pages become a comic strip (plus the to-do list you were avoiding)."}
           </p>
         )}
 
         {b && (
           <>
-            {b.summary && <p className="mb-6 font-serif text-lg leading-8">{b.summary}</p>}
+            {b.title && <h1 className="mb-5 font-serif text-2xl leading-tight">{b.title}</h1>}
+            {b.strip && b.strip.length > 0 && <Strip panels={b.strip} />}
+            {b.summary && (
+              <p className="mb-6 font-serif text-lg leading-8">
+                <span className="text-mute">previously: </span>
+                {b.summary}
+              </p>
+            )}
 
             {b.tasks.length > 0 && (
-              <Section title="tasks">
+              <Section title="things I promised myself">
                 <ul className="space-y-2">
                   {b.tasks.map((t, i) => (
                     <li key={i}>
@@ -77,7 +112,7 @@ export default function Board({ s }: { s: State }) {
             )}
 
             {b.events.length > 0 && (
-              <Section title="events">
+              <Section title="places I have to be">
                 <ul className="space-y-2">
                   {b.events.map((e, i) => (
                     <li key={i} className="flex gap-3">
@@ -90,7 +125,7 @@ export default function Board({ s }: { s: State }) {
             )}
 
             {b.work.length > 0 && (
-              <Section title="work">
+              <Section title="what I'm building">
                 <ul className="space-y-4">
                   {b.work.map((w, i) => (
                     <li key={i}>
@@ -103,7 +138,7 @@ export default function Board({ s }: { s: State }) {
             )}
 
             {b.ideas.length > 0 && (
-              <Section title="ideas">
+              <Section title="shower thoughts">
                 <ul className="space-y-2">
                   {b.ideas.map((x, i) => (
                     <li key={i}>– {x}</li>

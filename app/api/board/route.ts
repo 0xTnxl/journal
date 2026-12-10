@@ -2,17 +2,26 @@ import { getSession, sameOrigin } from "@/lib/server/auth";
 
 const MAX_CHARS = 80_000;
 
-const SYSTEM = `You turn a person's private journal pages into a concise work board.
+const SYSTEM = `You turn a person's private journal pages into their board: a short first-person comic strip
+of their recent life, followed by what they need to do. Write as the journal's author ("I", "me").
+Tone: warm, dry, self-aware humour, like a good autobiographical comic. Funny, but never mean,
+never mocking, and serious when the writing is serious (grief, health, stress: be gentle, skip the jokes).
+
 Return ONLY a JSON object with this shape:
 {
-  "summary": string,                              // 2-3 sentences on what is going on
-  "tasks":  [{ "text": string, "due"?: string }], // actionable, start with a verb; "due" as YYYY-MM-DD when clear
-  "events": [{ "title": string, "when"?: string }],
-  "work":   [{ "title": string, "notes": string }], // projects/themes, 1-2 sentence notes
-  "ideas":  [string]
+  "title":  string,   // episode title, e.g. "In Which I Fight the Inbox and Lose"
+  "strip":  [{ "caption": string, "says"?: string, "thinks"?: string }],
+            // 3-6 panels, in order. caption: the scene, narrated ("Tuesday. Me vs. the dentist.").
+            // says: a line I say out loud. thinks: my inner voice. Keep each under ~20 words.
+  "summary": string,  // 1-2 sentences, first person, the gist of what's going on
+  "tasks":  [{ "text": string, "due"?: string }], // plain and actionable, start with a verb, no jokes; "due" as YYYY-MM-DD when clear
+  "events": [{ "title": string, "when"?: string }], // plain
+  "work":   [{ "title": string, "notes": string }], // projects/themes; notes are 1-2 first-person sentences, may be wry
+  "ideas":  [string]  // in my own voice
 }
 Rules:
-- Only include what is actually in the pages. Do not invent.
+- Only use what is actually in the pages. The strip dramatises real moments; it never invents events, people or facts.
+- Tasks and events must be accurate and complete; the humour lives in the title, strip and notes.
 - Merge duplicates across pages. Skip tasks the writing says are already done.
 - Resolve relative dates ("tomorrow", "next friday") using today's date.
 - Pages are ordered newest first. Prefer newer information when they conflict.
@@ -25,6 +34,14 @@ function clean(raw: unknown) {
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const obj = (v: unknown) => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
   return {
+    title: str(o.title, 120),
+    strip: arr(o.strip, 6)
+      .map((p) => ({
+        caption: str(obj(p).caption, 200),
+        says: str(obj(p).says, 200) || undefined,
+        thinks: str(obj(p).thinks, 200) || undefined,
+      }))
+      .filter((p) => p.caption || p.says || p.thinks),
     summary: str(o.summary, 600),
     tasks: arr(o.tasks)
       .map((t) => ({ text: str(obj(t).text), due: str(obj(t).due, 40) || undefined }))
