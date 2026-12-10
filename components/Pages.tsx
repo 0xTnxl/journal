@@ -202,7 +202,7 @@ export default function Pages({ s }: { s: State }) {
             random
           </button>
           <select
-            className="bg-background px-1 py-1 text-mute hover:text-foreground"
+            className="w-[4.5rem] bg-background px-1 py-1 text-mute hover:text-foreground"
             value=""
             title="Glue another page onto the end of this one"
             onChange={(e) => {
