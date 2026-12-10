@@ -1,4 +1,8 @@
 import { getSession, sameOrigin } from "@/lib/server/auth";
+import { StorageNotConfigured } from "@/lib/server/kv";
+
+// the LLM call can take a while
+export const maxDuration = 120;
 
 const MAX_CHARS = 80_000;
 
@@ -61,7 +65,14 @@ function clean(raw: unknown) {
 export async function POST(req: Request) {
   // the LLM key is yours: only signed-in users may spend it
   if (!sameOrigin(req)) return Response.json({ error: "Forbidden." }, { status: 403 });
-  if (!getSession(req)) return Response.json({ error: "Sign in to build the board." }, { status: 401 });
+  let session;
+  try {
+    session = await getSession(req);
+  } catch (e) {
+    const msg = e instanceof StorageNotConfigured ? e.message : "Server error.";
+    return Response.json({ error: msg }, { status: 503 });
+  }
+  if (!session) return Response.json({ error: "Sign in to build the board." }, { status: 401 });
 
   const model = process.env.LLM_MODEL;
   if (!model) {

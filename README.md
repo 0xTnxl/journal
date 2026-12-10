@@ -1,6 +1,6 @@
 # journal
 
-A quiet, monochrome journal. Write on **pages**; an LLM turns them into a **board** of tasks, events, work and ideas every 12 hours. Works offline. Plays your own classical playlist.
+A quiet, monochrome journal. Write on **pages**; an LLM turns them into a **board** of tasks, events, work and ideas every 2 hours. Works offline. Plays your own classical playlist.
 
 ## Run
 
@@ -40,7 +40,7 @@ Accounts and synced data live in `data/db.json` (or `DATA_DIR`). **Back this fil
 
 ## Board
 
-Requires signing in (so nobody else can spend your LLM key). Builds automatically when it's more than 12h old and your pages have changed, as long as you're online. **refresh** forces an update. Your pages are sent to `/api/board`, which calls any OpenAI-compatible endpoint. For full privacy, use a local Ollama model.
+Requires signing in (so nobody else can spend your LLM key). Builds automatically when it's more than 2h old and your pages have changed, as long as you're online. **redraw** forces an update. Your pages are sent to `/api/board`, which calls any OpenAI-compatible endpoint. For full privacy, use a local Ollama model.
 
 ## Music
 

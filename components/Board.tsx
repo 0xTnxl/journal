@@ -91,7 +91,7 @@ export default function Board({ s }: { s: State }) {
     <div className="cork h-full overflow-y-auto">
       <div className="mx-auto max-w-3xl px-5 py-6 md:px-8">
         <div className="mb-8 flex items-center justify-between text-mute">
-          <span>{b ? `drawn ${ago(b.at)} · new episode every 12h` : "an empty board"}</span>
+          <span>{b ? `drawn ${ago(b.at)} · new episode every 2h` : "an empty board"}</span>
           <button
             className="bg-paper px-2 py-1 shadow-sm hover:bg-foreground hover:text-background"
             onClick={refresh}

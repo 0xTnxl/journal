@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import {
+  claimFirstAccount,
   clearFails,
+  createUser,
   endSession,
+  getUser,
   hashPassword,
   recordFail,
   safeEqual,
@@ -10,7 +13,7 @@ import {
   tooManyFails,
   verifyPassword,
 } from "@/lib/server/auth";
-import { db, save } from "@/lib/server/db";
+import { StorageNotConfigured } from "@/lib/server/kv";
 
 const err = (error: string, status: number) => Response.json({ error }, { status });
 
@@ -18,6 +21,16 @@ const err = (error: string, status: number) => Response.json({ error }, { status
 let dummy: Promise<{ salt: string; hash: string }> | undefined;
 
 export async function POST(req: Request) {
+  try {
+    return await handle(req);
+  } catch (e) {
+    if (e instanceof StorageNotConfigured) return err(e.message, 503);
+    console.error("auth:", e);
+    return err("Server error. Try again in a moment.", 500);
+  }
+}
+
+async function handle(req: Request) {
   if (!sameOrigin(req)) return err("Forbidden.", 403);
   let body: { action?: unknown; name?: unknown; password?: unknown; code?: unknown };
   try {
@@ -27,7 +40,7 @@ export async function POST(req: Request) {
   }
 
   if (body.action === "logout") {
-    return Response.json({ ok: true }, { headers: { "set-cookie": endSession(req) } });
+    return Response.json({ ok: true }, { headers: { "set-cookie": await endSession(req) } });
   }
 
   const name = typeof body.name === "string" ? body.name.trim().toLowerCase() : "";
@@ -35,30 +48,24 @@ export async function POST(req: Request) {
   if (!/^[a-z0-9_.-]{3,32}$/.test(name)) return err("Name: 3–32 letters, numbers, . _ or -", 400);
   if (password.length < 8 || password.length > 200) return err("Password: at least 8 characters.", 400);
 
-  const users = db().users;
-
   if (body.action === "register") {
+    if (await getUser(name)) return err("That name is taken.", 409);
+    const code = process.env.SIGNUP_CODE;
+    const codeOk = !!code && typeof body.code === "string" && safeEqual(body.code, code);
     // the first account is free; after that a SIGNUP_CODE is required
-    if (Object.keys(users).length > 0) {
-      const code = process.env.SIGNUP_CODE;
+    if (!codeOk && !(await claimFirstAccount(name))) {
       if (!code) return err("Sign-ups are closed.", 403);
-      if (typeof body.code !== "string" || !safeEqual(body.code, code)) return err("Wrong sign-up code.", 403);
+      return err(body.code ? "Wrong sign-up code." : "A sign-up code is needed for new accounts.", 403);
     }
-    if (users[name]) return err("That name is taken.", 409);
     const { salt, hash } = await hashPassword(password);
-    if (users[name]) return err("That name is taken.", 409); // lost a race while hashing
     const user = { id: randomUUID(), name, salt, hash, created: Date.now() };
-    users[name] = user;
-    save();
-    return Response.json(
-      { user: { id: user.id, name } },
-      { headers: { "set-cookie": startSession(req, user.id) } },
-    );
+    if (!(await createUser(user))) return err("That name is taken.", 409);
+    return Response.json({ user: { id: user.id, name } }, { headers: { "set-cookie": await startSession(req, user.id) } });
   }
 
   if (body.action === "login") {
-    if (tooManyFails(name)) return err("Too many attempts. Try again in 15 minutes.", 429);
-    const u = users[name];
+    if (await tooManyFails(name)) return err("Too many attempts. Try again in 15 minutes.", 429);
+    const u = await getUser(name);
     let ok = false;
     if (u) ok = await verifyPassword(password, u.salt, u.hash);
     else {
@@ -66,11 +73,11 @@ export async function POST(req: Request) {
       await verifyPassword(password, d.salt, d.hash);
     }
     if (!u || !ok) {
-      recordFail(name);
+      await recordFail(name);
       return err("Wrong name or password.", 401);
     }
-    clearFails(name);
-    return Response.json({ user: { id: u.id, name } }, { headers: { "set-cookie": startSession(req, u.id) } });
+    await clearFails(name);
+    return Response.json({ user: { id: u.id, name } }, { headers: { "set-cookie": await startSession(req, u.id) } });
   }
 
   return err("Bad request.", 400);

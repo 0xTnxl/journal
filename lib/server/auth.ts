@@ -1,11 +1,15 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
-import { db, save } from "./db";
+import { store } from "./kv";
 
 const COOKIE = "journal_session";
 const DAY = 86_400_000;
 const TTL = 400 * DAY; // browsers cap cookie lifetime at ~400 days
 
+export type UserRec = { id: string; name: string; salt: string; hash: string; created: number };
+type Session = { uid: string; exp: number };
+
 const sha = (t: string) => createHash("sha256").update(t).digest();
+const sessionKey = (t: string) => "session:" + sha(t).toString("hex");
 
 function scryptHash(password: string, salt: Buffer) {
   return new Promise<Buffer>((ok, fail) =>
@@ -29,6 +33,25 @@ export function safeEqual(a: string, b: string) {
   return timingSafeEqual(sha(a), sha(b));
 }
 
+// ---------- users ----------
+
+export async function getUser(name: string): Promise<UserRec | null> {
+  const raw = await store().get("user:" + name);
+  return raw ? (JSON.parse(raw) as UserRec) : null;
+}
+
+/** False if the name is already taken. */
+export async function createUser(u: UserRec) {
+  return store().set("user:" + u.name, JSON.stringify(u), { nx: true });
+}
+
+/** Claims the one free "first account" slot. False once anyone has claimed it. */
+export async function claimFirstAccount(name: string) {
+  return store().set("users:first", name, { nx: true });
+}
+
+// ---------- sessions ----------
+
 function token(req: Request) {
   return req.headers.get("cookie")?.match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`))?.[1] ?? null;
 }
@@ -39,37 +62,35 @@ function cookie(req: Request, value: string, maxAgeMs: number) {
   return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(maxAgeMs / 1000)}${https ? "; Secure" : ""}`;
 }
 
+async function putSession(t: string, s: Session) {
+  await store().set(sessionKey(t), JSON.stringify(s), { ex: (s.exp - Date.now()) / 1000 });
+}
+
 /** Creates a session and returns the Set-Cookie header value. */
-export function startSession(req: Request, uid: string) {
-  const d = db();
-  const now = Date.now();
-  for (const [k, s] of Object.entries(d.sessions)) if (s.exp < now) delete d.sessions[k];
+export async function startSession(req: Request, uid: string) {
   const t = randomBytes(32).toString("base64url");
-  d.sessions[sha(t).toString("hex")] = { uid, exp: now + TTL };
-  save();
+  await putSession(t, { uid, exp: Date.now() + TTL });
   return cookie(req, t, TTL);
 }
 
-export function endSession(req: Request) {
+export async function endSession(req: Request) {
   const t = token(req);
-  if (t && db().sessions[sha(t).toString("hex")]) {
-    delete db().sessions[sha(t).toString("hex")];
-    save();
-  }
+  if (t) await store().del(sessionKey(t));
   return cookie(req, "", 0);
 }
 
 /** The signed-in user id, plus a refreshed cookie when the session was extended. */
-export function getSession(req: Request): { uid: string; setCookie?: string } | null {
+export async function getSession(req: Request): Promise<{ uid: string; setCookie?: string } | null> {
   const t = token(req);
   if (!t) return null;
-  const s = db().sessions[sha(t).toString("hex")];
+  const raw = await store().get(sessionKey(t));
+  if (!raw) return null;
+  const s = JSON.parse(raw) as Session;
   const now = Date.now();
-  if (!s || s.exp < now) return null;
+  if (s.exp < now) return null;
   if (s.exp - now < TTL / 2) {
     // sliding expiry: stays signed in as long as it's used twice a year
-    s.exp = now + TTL;
-    save();
+    await putSession(t, { uid: s.uid, exp: now + TTL });
     return { uid: s.uid, setCookie: cookie(req, t, TTL) };
   }
   return { uid: s.uid };
@@ -87,22 +108,17 @@ export function sameOrigin(req: Request) {
   }
 }
 
-// ---------- login rate limit (per username, in memory) ----------
+// ---------- login rate limit (per username) ----------
 
-const g = globalThis as { __journalFails?: Map<string, { n: number; reset: number }> };
-const fails = (g.__journalFails ??= new Map());
-const WINDOW = 15 * 60_000;
+const WINDOW_S = 15 * 60;
 const MAX_FAILS = 10;
 
-export function tooManyFails(name: string) {
-  const f = fails.get(name);
-  return !!f && f.reset > Date.now() && f.n >= MAX_FAILS;
+export async function tooManyFails(name: string) {
+  return Number((await store().get("fail:" + name)) ?? 0) >= MAX_FAILS;
 }
-export function recordFail(name: string) {
-  const f = fails.get(name);
-  if (!f || f.reset < Date.now()) fails.set(name, { n: 1, reset: Date.now() + WINDOW });
-  else f.n++;
+export async function recordFail(name: string) {
+  await store().incr("fail:" + name, WINDOW_S);
 }
-export function clearFails(name: string) {
-  fails.delete(name);
+export async function clearFails(name: string) {
+  await store().del("fail:" + name);
 }

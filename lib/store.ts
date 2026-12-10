@@ -1,6 +1,14 @@
 import { useSyncExternalStore } from "react";
 
-export type Page = { id: string; text: string; created: number; updated: number; torn?: number };
+export type Page = {
+  id: string;
+  text: string;
+  created: number;
+  updated: number;
+  torn?: number;
+  gluedTo?: string; // first sheet of the glued group this sheet is stuck to
+  gluedAt?: number; // order within the group
+};
 export type Task = { text: string; due?: string; done: boolean; doneAt?: number };
 export type Panel = { caption: string; says?: string; thinks?: string };
 export type Board = {
@@ -139,8 +147,59 @@ export const useStore = () => useSyncExternalStore(subscribe, getState, () => nu
 export const uid = () =>
   globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 export const blank = (p: Page) => !p.text.trim();
-// blank pages are dropped as soon as you leave them
-const prune = (pages: Page[], keep: string | null) => pages.filter((p) => p.id === keep || !blank(p));
+// blank pages are dropped as soon as you leave them (unless they're part of a glued group)
+const prune = (pages: Page[], keep: string | null) =>
+  pages.filter((p) => p.id === keep || !blank(p) || p.gluedTo || pages.some((q) => q.gluedTo === p.id));
+
+// ---------- glued groups ----------
+
+/** A notebook entry: one sheet, or several glued together. `base` is the first sheet. */
+export type Entry = { base: string; members: Page[]; created: number; updated: number };
+
+/** Live pages grouped by glue, in notebook order (oldest first). Tolerates broken/looping links from sync. */
+export function entries(pages: Page[]): Entry[] {
+  const live = new Map(pages.filter((p) => !p.torn).map((p) => [p.id, p]));
+  const baseOf = (id: string) => {
+    const seen = new Set([id]);
+    let cur = id;
+    for (;;) {
+      const up = live.get(cur)?.gluedTo;
+      if (!up || !live.has(up) || seen.has(up)) return cur;
+      seen.add(up);
+      cur = up;
+    }
+  };
+  const groups = new Map<string, Page[]>();
+  for (const p of live.values()) {
+    const b = baseOf(p.id);
+    if (!groups.has(b)) groups.set(b, []);
+    groups.get(b)!.push(p);
+  }
+  return [...groups]
+    .map(([base, ms]) => {
+      ms.sort((a, b) => (a.id === base ? -1 : b.id === base ? 1 : (a.gluedAt ?? 0) - (b.gluedAt ?? 0)));
+      return { base, members: ms, created: ms[0].created, updated: Math.max(...ms.map((m) => m.updated)) };
+    })
+    .sort((a, b) => a.created - b.created);
+}
+
+/** Removes `id` from its glued group, keeping the rest of the group stuck together. */
+function detach(pages: Page[], id: string): Page[] {
+  const group = entries(pages).find((e) => e.members.some((m) => m.id === id));
+  if (!group || group.members.length < 2) {
+    return pages.map((p) => (p.id === id && p.gluedTo ? { ...p, gluedTo: undefined, gluedAt: undefined } : p));
+  }
+  const now = Date.now();
+  const rest = group.members.filter((m) => m.id !== id);
+  const newBase = rest[0].id;
+  const restIds = new Set(rest.map((m) => m.id));
+  return pages.map((p) => {
+    if (p.id === id) return { ...p, gluedTo: undefined, gluedAt: undefined, updated: now };
+    if (!restIds.has(p.id)) return p;
+    if (p.id === newBase) return p.gluedTo ? { ...p, gluedTo: undefined, gluedAt: undefined, updated: now } : p;
+    return p.gluedTo === newBase ? p : { ...p, gluedTo: newBase, updated: now };
+  });
+}
 const newest = (pages: Page[]) =>
   [...pages].filter((p) => !p.torn).sort((a, b) => b.updated - a.updated)[0]?.id ?? null;
 
@@ -171,21 +230,28 @@ export function edit(id: string, text: string) {
   );
 }
 
-export function randomPage() {
+/** A random other entry (glued groups count once). Returns the id it picked, or null. */
+export function pickRandom(): string | null {
   const s = getState();
-  const others = s.pages.filter((p) => p.id !== s.current && !p.torn && !blank(p));
-  if (others.length) select(others[Math.floor(Math.random() * others.length)].id);
+  const others = entries(s.pages).filter(
+    (e) => !e.members.some((m) => m.id === s.current) && e.members.some((m) => !blank(m)),
+  );
+  return others.length ? others[Math.floor(Math.random() * others.length)].base : null;
 }
 
 export function tear(id: string) {
   const s = getState();
   const p = s.pages.find((x) => x.id === id);
   if (!p) return;
+  const group = entries(s.pages).find((e) => e.members.some((m) => m.id === id));
+  const rest = group?.members.filter((m) => m.id !== id) ?? [];
   const now = Date.now();
-  const pages = blank(p)
-    ? s.pages.filter((x) => x.id !== id)
-    : s.pages.map((x) => (x.id === id ? { ...x, torn: now, updated: now } : x));
-  commit({ ...s, pages, current: newest(pages) });
+  let pages = detach(s.pages, id);
+  pages = blank(p)
+    ? pages.filter((x) => x.id !== id)
+    : pages.map((x) => (x.id === id ? { ...x, torn: now, updated: now } : x));
+  // tearing a glued sheet leaves you on the sheet it was stuck to
+  commit({ ...s, pages, current: rest.length ? rest[rest.length - 1].id : newest(pages) });
 }
 
 export function restore(id: string) {
@@ -193,7 +259,9 @@ export function restore(id: string) {
   const now = Date.now();
   commit({
     ...s,
-    pages: prune(s.pages, id).map((p) => (p.id === id ? { ...p, torn: undefined, updated: now } : p)),
+    pages: prune(s.pages, id).map((p) =>
+      p.id === id ? { ...p, torn: undefined, gluedTo: undefined, gluedAt: undefined, updated: now } : p,
+    ),
     current: id,
   });
 }
@@ -203,18 +271,25 @@ export function purge(id: string) {
   commit({ ...s, pages: s.pages.filter((x) => x.id !== id) });
 }
 
-/** Glue page `from` onto the end of page `into`. `from` disappears. */
+/** Glue `from` (and anything already glued to it) onto the group `into` belongs to. Both stay separate sheets. */
 export function glue(into: string, from: string) {
   const s = getState();
-  const a = s.pages.find((p) => p.id === into);
-  const b = s.pages.find((p) => p.id === from);
-  if (!a || !b || a.id === b.id) return;
-  const text = blank(a) ? b.text : a.text.trimEnd() + "\n\n---\n\n" + b.text.trimStart();
-  commit({
-    ...s,
-    pages: s.pages.filter((p) => p.id !== from).map((p) => (p.id === into ? { ...p, text, updated: Date.now() } : p)),
-    current: into,
-  });
+  const es = entries(s.pages);
+  const a = es.find((e) => e.members.some((m) => m.id === into));
+  const b = es.find((e) => e.members.some((m) => m.id === from));
+  if (!a || !b || a === b) return;
+  const now = Date.now();
+  const order = new Map(b.members.map((m, i) => [m.id, i]));
+  const pages = s.pages.map((p) =>
+    order.has(p.id) ? { ...p, gluedTo: a.base, gluedAt: now + order.get(p.id)!, updated: now } : p,
+  );
+  commit({ ...s, pages, current: from });
+}
+
+/** Peel a sheet off its glued group. */
+export function peel(id: string) {
+  const s = getState();
+  commit({ ...s, pages: detach(s.pages, id), current: id });
 }
 
 // ---------- board actions ----------

@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { getState, setBoard, type Page } from "./store";
 import { syncedOnce } from "./sync";
 
-const TWELVE_HOURS = 12 * 60 * 60 * 1000;
+const INTERVAL = 2 * 60 * 60 * 1000; // new episode at most every 2 hours
 const RETRY_AFTER_FAIL = 30 * 60 * 1000;
 const MAX_CHARS = 60_000;
 
@@ -21,7 +21,7 @@ let lastTry = 0;
 
 /**
  * Regenerates the board. Without `force`, it only runs when the board is missing
- * or older than 12 hours AND the pages changed since it was built.
+ * or older than 2 hours AND the pages changed since it was built.
  * Returns an error message, or null.
  */
 export async function refreshBoard(force = false): Promise<string | null> {
@@ -36,7 +36,7 @@ export async function refreshBoard(force = false): Promise<string | null> {
   const basis = basisOf(pages);
   const now = Date.now();
   if (!force) {
-    if (s.board && (now - s.board.at < TWELVE_HOURS || s.board.basis === basis)) return null;
+    if (s.board && (now - s.board.at < INTERVAL || s.board.basis === basis)) return null;
     if (now - lastTry < RETRY_AFTER_FAIL) return null;
   }
   if (inflight) return null;
