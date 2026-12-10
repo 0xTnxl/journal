@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { refreshBoard } from "@/lib/board";
 import { toggleTask, type Panel, type State } from "@/lib/store";
 
@@ -12,27 +12,54 @@ function ago(t: number) {
   return h < 48 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+/** A small, stable tilt per item so the board looks hand-pinned but doesn't jump around. */
+function tilt(key: string) {
+  let h = 7;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;
+  return ((Math.abs(h) % 7) - 3) * 0.5; // -1.5deg … 1.5deg
+}
+
+type Fix = "pin" | "pins" | "taped" | "";
+
+function Note({
+  id,
+  order,
+  fix = "pin",
+  className = "",
+  children,
+}: {
+  id: string;
+  order: number;
+  fix?: Fix;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <section className="border-t border-line py-5">
-      <h2 className="mb-3 text-mute">{title}</h2>
+    <div
+      className={`note ${fix} ${className}`}
+      style={{ "--r": `${tilt(id)}deg`, "--d": `${order * 70}ms` } as CSSProperties}
+    >
       {children}
-    </section>
+    </div>
   );
 }
 
+const Label = ({ children }: { children: ReactNode }) => (
+  <h2 className="flex h-11 items-end pb-2 font-serif text-sm text-mute italic">{children}</h2>
+);
+
 function Strip({ panels }: { panels: Panel[] }) {
   return (
-    <div className="mb-8 grid gap-3 sm:grid-cols-2">
+    <div className="grid gap-3 sm:grid-cols-2">
       {panels.map((p, i) => (
         <figure
           key={i}
-          className={`relative flex min-h-44 flex-col gap-3 border-2 border-foreground p-3 ${
+          className={`relative flex min-h-40 flex-col gap-3 border-2 border-foreground p-3 ${
             panels.length % 2 && i === panels.length - 1 ? "sm:col-span-2" : ""
           }`}
         >
           {p.caption && (
-            <figcaption className="self-start border border-foreground px-2 py-1 text-xs uppercase tracking-wide">
+            <figcaption className="self-start border border-foreground px-2 py-1 text-xs tracking-wide uppercase">
               {p.caption}
             </figcaption>
           )}
@@ -58,95 +85,140 @@ export default function Board({ s }: { s: State }) {
     setBusy(false);
   }
 
+  let order = 0; // stagger: notes get pinned one after another
+
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-2xl px-6 py-8">
-        <div className="mb-6 flex items-center justify-between text-mute">
-          <span>{b ? `drawn ${ago(b.at)} · new episode every 12h` : "no episodes yet"}</span>
-          <button className="px-2 py-1 hover:bg-foreground hover:text-background" onClick={refresh} disabled={busy}>
+    <div className="cork h-full overflow-y-auto">
+      <div className="mx-auto max-w-3xl px-5 py-6 md:px-8">
+        <div className="mb-8 flex items-center justify-between text-mute">
+          <span>{b ? `drawn ${ago(b.at)} · new episode every 12h` : "an empty board"}</span>
+          <button
+            className="bg-paper px-2 py-1 shadow-sm hover:bg-foreground hover:text-background"
+            onClick={refresh}
+            disabled={busy}
+          >
             {busy ? "drawing…" : "redraw"}
           </button>
         </div>
-        {err && <p className="mb-6">{err}</p>}
+        {err && (
+          <Note id="err" order={0} fix="pin" className="mx-auto mb-8 max-w-sm px-4 pt-5 pb-4">
+            {err}
+          </Note>
+        )}
 
         {!b && (
-          <p className="text-mute">
+          <Note id="empty" order={0} fix="taped" className="sticky-note mx-auto max-w-xs p-6 pt-8 font-serif italic">
             {s.owner
               ? "Write a few pages and the first episode gets drawn from them."
               : "Sign in and your pages become a comic strip (plus the to-do list you were avoiding)."}
-          </p>
+          </Note>
         )}
 
         {b && (
-          <>
-            {b.title && <h1 className="mb-5 font-serif text-2xl leading-tight">{b.title}</h1>}
-            {b.strip && b.strip.length > 0 && <Strip panels={b.strip} />}
-            {b.summary && (
-              <p className="mb-6 font-serif text-lg leading-8">
-                <span className="text-mute">previously: </span>
-                {b.summary}
-              </p>
+          // keyed by generation time: a new episode pins everything up again
+          <div key={b.at} className="flex flex-col gap-10">
+            {b.title && (
+              <Note id={b.title} order={order++} fix="taped" className="mx-auto px-6 pt-5 pb-4 text-center">
+                <h1 className="font-serif text-2xl leading-tight">{b.title}</h1>
+              </Note>
             )}
 
-            {b.tasks.length > 0 && (
-              <Section title="things I promised myself">
-                <ul className="space-y-2">
-                  {b.tasks.map((t, i) => (
-                    <li key={i}>
-                      <label className="flex cursor-pointer items-start gap-3">
-                        <input
-                          type="checkbox"
-                          checked={t.done}
-                          onChange={() => toggleTask(i)}
-                          className="mt-1.5 size-4 accent-foreground"
-                        />
-                        <span className={t.done ? "text-mute line-through" : ""}>
-                          {t.text}
-                          {t.due && <span className="ml-2 text-mute">{t.due}</span>}
-                        </span>
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-              </Section>
+            {b.strip && b.strip.length > 0 && (
+              <Note id="strip" order={order++} fix="pins" className="p-4 pt-6">
+                <Strip panels={b.strip} />
+              </Note>
             )}
 
-            {b.events.length > 0 && (
-              <Section title="places I have to be">
-                <ul className="space-y-2">
-                  {b.events.map((e, i) => (
-                    <li key={i} className="flex gap-3">
-                      <span className="w-32 shrink-0 text-mute">{e.when ?? "—"}</span>
-                      <span>{e.title}</span>
-                    </li>
-                  ))}
-                </ul>
-              </Section>
-            )}
+            <div className="grid items-start gap-10 sm:grid-cols-2">
+              {b.summary && (
+                <Note id="summary" order={order++} className="px-5 pt-6 pb-5">
+                  <p className="font-serif text-lg leading-8">
+                    <span className="text-mute italic">previously… </span>
+                    {b.summary}
+                  </p>
+                </Note>
+              )}
 
-            {b.work.length > 0 && (
-              <Section title="what I'm building">
-                <ul className="space-y-4">
-                  {b.work.map((w, i) => (
-                    <li key={i}>
-                      <div className="font-medium">{w.title}</div>
-                      <div className="text-mute">{w.notes}</div>
-                    </li>
-                  ))}
-                </ul>
-              </Section>
-            )}
+              {b.tasks.length > 0 && (
+                <Note id="tasks" order={order++} className="card px-4 pb-4">
+                  <Label>things I promised myself</Label>
+                  <ul>
+                    {b.tasks.map((t, i) => (
+                      <li key={i} className="leading-7">
+                        <label className="flex cursor-pointer items-start gap-3">
+                          <input
+                            type="checkbox"
+                            checked={t.done}
+                            onChange={() => toggleTask(i)}
+                            className="peer sr-only"
+                          />
+                          <span className="mt-1.5 grid size-4 shrink-0 place-items-center border-[1.5px] border-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2">
+                            <svg viewBox="0 0 16 16" className={`tick size-5 ${t.done ? "on" : ""}`} aria-hidden>
+                              <path
+                                d="M2.5 8.5 L6.5 12.5 L14 2"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                          </span>
+                          <span>
+                            <span className={`strike ${t.done ? "on" : ""}`}>{t.text}</span>
+                            {t.due && <span className="ml-2 text-mute">{t.due}</span>}
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </Note>
+              )}
+
+              {b.events.length > 0 && (
+                <Note id="events" order={order++} className="px-4 pt-1 pb-4">
+                  <Label>places I have to be</Label>
+                  <div className="flex flex-wrap gap-3">
+                    {b.events.map((e, i) => (
+                      <div key={i} className="w-36 border-[1.5px] border-foreground">
+                        <div className="bg-foreground px-2 py-0.5 text-xs tracking-wide text-background uppercase">
+                          {e.when ?? "someday"}
+                        </div>
+                        <div className="px-2 py-1.5 leading-snug">{e.title}</div>
+                      </div>
+                    ))}
+                  </div>
+                </Note>
+              )}
+
+              {b.work.map((w, i) => (
+                <Note key={i} id={"w" + w.title} order={order++} className="card px-4 pb-4">
+                  <Label>what I&apos;m building</Label>
+                  <div className="leading-7 font-medium">{w.title}</div>
+                  <div className="leading-7 text-mute">{w.notes}</div>
+                </Note>
+              ))}
+            </div>
 
             {b.ideas.length > 0 && (
-              <Section title="shower thoughts">
-                <ul className="space-y-2">
+              <div>
+                <h2 className="mb-6 text-center font-serif text-mute italic">shower thoughts</h2>
+                <div className="flex flex-wrap justify-center gap-6">
                   {b.ideas.map((x, i) => (
-                    <li key={i}>– {x}</li>
+                    <Note
+                      key={i}
+                      id={"i" + x}
+                      order={order++}
+                      fix={i % 3 === 1 ? "taped" : "pin"}
+                      className="sticky-note min-h-32 w-44 p-4 pt-6 font-serif leading-snug italic"
+                    >
+                      {x}
+                    </Note>
                   ))}
-                </ul>
-              </Section>
+                </div>
+              </div>
             )}
-          </>
+          </div>
         )}
       </div>
     </div>
