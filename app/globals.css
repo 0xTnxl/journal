@@ -47,6 +47,12 @@
   --font-serif: ui-serif, Georgia, Cambria, "Times New Roman", serif;
 }
 
+html,
+body {
+  /* sideways swipes turn pages; don't let the browser use them for back/forward */
+  overscroll-behavior-x: none;
+}
+
 body {
   background: var(--background);
   color: var(--foreground);
@@ -314,11 +320,18 @@ button:disabled {
   will-change: transform;
   pointer-events: none;
 }
+.face,
+.face .sheet {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
 .face {
   position: absolute;
   inset: 0;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
+}
+.turning .sheet {
+  will-change: auto;
+  transition: none;
 }
 /* the back of the turning sheet: blank paper, faint lines showing through */
 .face.back {

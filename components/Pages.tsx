@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type CSSProperties, type TouchEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type TouchEvent } from "react";
 import {
   edit,
   entries,
@@ -251,7 +251,7 @@ export default function Pages({ s }: { s: State }) {
   const bookRef = useRef<HTMLDivElement>(null);
   const prog = useRef(0); // 0 = not turned, 1 = fully turned
   const touch = useRef<{ x: number; y: number; t: number; axis?: "x" | "y" } | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const raf = useRef(0);
   const pendingSheet = useRef<string | null>(null); // glued sheet to land on after a turn
 
   const all = entries(s.pages);
@@ -261,6 +261,22 @@ export default function Pages({ s }: { s: State }) {
   const torn = s.pages.filter((p) => p.torn).sort((a, b) => (b.torn ?? 0) - (a.torn ?? 0));
   const recent = [...all].sort((a, b) => b.updated - a.updated);
   const topOf = (e: Entry) => e.members[e.members.length - 1].id;
+
+  // Claim sideways swipes so the browser doesn't treat them as "back"/"forward" navigation.
+  // Has to be a native non-passive listener: React's touch handlers can't preventDefault.
+  useEffect(() => {
+    const el = bookRef.current;
+    if (!el) return;
+    const move = (e: globalThis.TouchEvent) => {
+      const t = touch.current;
+      if (!t || !e.cancelable) return;
+      const dx = e.touches[0].clientX - t.x;
+      const dy = e.touches[0].clientY - t.y;
+      if (t.axis === "x" || (!t.axis && Math.abs(dx) >= 12 && Math.abs(dx) > Math.abs(dy) * 1.3)) e.preventDefault();
+    };
+    el.addEventListener("touchmove", move, { passive: false });
+    return () => el.removeEventListener("touchmove", move);
+  }, []);
 
   // always have a page to write on
   useLayoutEffect(() => {
@@ -272,35 +288,40 @@ export default function Pages({ s }: { s: State }) {
 
   // ---- flip mechanics: the turning sheet rotates around the rings; progress drives everything ----
 
-  function paint(p: number, ms = 0) {
+  function paint(p: number) {
     const el = turnRef.current;
     if (!el || !flip) return;
     prog.current = p;
     const angle = flip.dir === 1 ? -180 * p : -180 * (1 - p);
-    const ease = "cubic-bezier(.25,.75,.3,1)";
-    el.style.transition = ms ? `transform ${ms}ms ${ease}, opacity ${ms}ms ${ease}` : "none";
     el.style.transform = `rotateY(${angle}deg)`;
-    el.style.opacity = String(angle < -100 ? Math.max(0, 1 - (-angle - 100) / 80) : 1);
+    // once it's past the rings it fades away instead of lying on the desk
+    el.style.opacity = String(angle < -105 ? Math.max(0, 1 - (-angle - 105) / 60) : 1);
     const sh = shadeRef.current;
-    if (sh) {
-      sh.style.transition = el.style.transition;
-      sh.style.opacity = String(Math.sin((Math.abs(angle) * Math.PI) / 180) * 0.9);
-    }
+    if (sh) sh.style.opacity = String(Math.sin((Math.abs(angle) * Math.PI) / 180) * 0.9);
   }
 
-  /** Let go: finish (or undo) the turn from wherever the page is right now. */
+  /** Let go: finish (or undo) the turn from wherever the page is right now, frame by frame. */
   function settle(done: boolean) {
     if (!flip) return;
+    const f = flip;
+    const from = prog.current;
     const target = done ? 1 : 0;
-    const ms = Math.max(140, Math.abs(target - prog.current) * 620);
-    paint(target, ms);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      const f = flip;
+    const ms = Math.max(140, Math.abs(target - from) * 640);
+    const t0 = performance.now();
+    cancelAnimationFrame(raf.current);
+    const step = (now: number) => {
+      const t = Math.min(1, (now - t0) / ms);
+      const e = 1 - Math.pow(1 - t, 3); // ease out: fast at first, settling at the end
+      paint(from + (target - from) * e);
+      if (t < 1) {
+        raf.current = requestAnimationFrame(step);
+        return;
+      }
       setFlip(null);
       prog.current = 0;
       if (done) select(f.to.members.some((m) => m.id === s.current) ? s.current! : topOf(f.to));
-    }, ms + 20);
+    };
+    raf.current = requestAnimationFrame(step);
   }
 
   useLayoutEffect(() => {
