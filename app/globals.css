@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --foreground: #111111;
+  --mute: #777777;
+  --line: #e2e2e2;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0c0c0c;
+    --foreground: #e8e8e8;
+    --mute: #888888;
+    --line: #262626;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-mute: var(--mute);
+  --color-line: var(--line);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-serif: ui-serif, Georgia, Cambria, "Times New Roman", serif;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 14px;
+}
+
+button {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.35;
+  cursor: default;
+  pointer-events: none;
+}
+
+::selection {
+  background: var(--foreground);
+  color: var(--background);
+}
+
+@keyframes tear {
+  to {
+    transform: translate(18%, 10%) rotate(6deg);
+    opacity: 0;
+  }
+}
+.tear {
+  animation: tear 0.4s ease-in forwards;
+  transform-origin: 0 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tear {
+    animation: none;
+    opacity: 0;
+  }
+}

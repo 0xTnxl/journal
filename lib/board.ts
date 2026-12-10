@@ -1,0 +1,96 @@
+import { useEffect } from "react";
+import { getState, setBoard, type Page } from "./store";
+import { syncedOnce } from "./sync";
+
+const TWELVE_HOURS = 12 * 60 * 60 * 1000;
+const RETRY_AFTER_FAIL = 30 * 60 * 1000;
+const MAX_CHARS = 60_000;
+
+export function basisOf(pages: Page[]) {
+  const str = pages
+    .map((p) => p.id + ":" + p.updated)
+    .sort()
+    .join("|");
+  let h = 5381;
+  for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+  return String(h);
+}
+
+let inflight = false;
+let lastTry = 0;
+
+/**
+ * Regenerates the board. Without `force`, it only runs when the board is missing
+ * or older than 12 hours AND the pages changed since it was built.
+ * Returns an error message, or null.
+ */
+export async function refreshBoard(force = false): Promise<string | null> {
+  const s = getState();
+  if (!s.owner || s.authLost) return force ? "Sign in to build the board." : null;
+  // wait for the first sync so another device's fresh board isn't rebuilt needlessly
+  if (!force && !syncedOnce) return null;
+  const pages = s.pages.filter((p) => !p.torn && p.text.trim());
+  if (!pages.length) return force ? "Write something first." : null;
+  if (!navigator.onLine) return force ? "You're offline. The board will update when you're back." : null;
+
+  const basis = basisOf(pages);
+  const now = Date.now();
+  if (!force) {
+    if (s.board && (now - s.board.at < TWELVE_HOURS || s.board.basis === basis)) return null;
+    if (now - lastTry < RETRY_AFTER_FAIL) return null;
+  }
+  if (inflight) return null;
+  inflight = true;
+  lastTry = now;
+
+  try {
+    let budget = MAX_CHARS;
+    const send: { id: string; text: string; updated: number }[] = [];
+    for (const p of [...pages].sort((a, b) => b.updated - a.updated)) {
+      if (budget <= 0) break;
+      const text = p.text.slice(0, budget);
+      budget -= text.length;
+      send.push({ id: p.id, text, updated: p.updated });
+    }
+    const res = await fetch("/api/board", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ pages: send, today: new Date().toString() }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.board) return json.error ?? `Board update failed (${res.status}).`;
+
+    // keep check-offs when the LLM returns the same task again
+    const prev = new Map((getState().board?.tasks ?? []).map((t) => [t.text.toLowerCase(), t]));
+    setBoard({
+      ...json.board,
+      tasks: json.board.tasks.map((t: { text: string; due?: string }) => {
+        const p = prev.get(t.text.toLowerCase());
+        return { ...t, done: p?.done ?? false, doneAt: p?.doneAt };
+      }),
+      at: Date.now(),
+      basis,
+    });
+    return null;
+  } catch {
+    return "Couldn't reach the server.";
+  } finally {
+    inflight = false;
+  }
+}
+
+/** Checks on load, every 5 minutes, and when the connection returns. */
+export function useBoardAutoRefresh(enabled: boolean) {
+  useEffect(() => {
+    if (!enabled) return;
+    const run = () => void refreshBoard();
+    const first = setTimeout(run, 3000);
+    const every = setInterval(run, 5 * 60 * 1000);
+    addEventListener("online", run);
+    return () => {
+      clearTimeout(first);
+      clearInterval(every);
+      removeEventListener("online", run);
+    };
+  }, [enabled]);
+}
