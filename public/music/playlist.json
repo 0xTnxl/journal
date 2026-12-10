@@ -1,11 +1,25 @@
 {
   "tracks": [
     { "title": "Gymnopédie No. 1", "artist": "Satie · Robin Alciatore", "file": "satie-gymnopedie-1.mp3" },
+    { "title": "Where Stars Fall", "artist": "Scott Buckley", "file": "buckley-where-stars-fall.mp3" },
     { "title": "Prelude in C major, BWV 846", "artist": "Bach · Kimiko Ishizaka", "file": "bach-prelude-c-major.mp3" },
+    { "title": "Oneiri", "artist": "Kai Engel", "file": "engel-oneiri.mp3" },
+    { "title": "Nocturne Op. 9 No. 2", "artist": "Chopin · Patrizia Prati", "file": "chopin-nocturne-op9-2.mp3" },
+    { "title": "Prelude No. 3", "artist": "Chris Zabriskie", "file": "zabriskie-prelude-3.mp3" },
+    { "title": "Clair de lune", "artist": "Debussy", "file": "debussy-clair-de-lune.mp3" },
     { "title": "Reverie", "artist": "Scott Buckley", "file": "buckley-reverie.mp3" },
     { "title": "Gnossienne No. 1", "artist": "Satie · La Pianista", "file": "satie-gnossienne-1.mp3" },
+    { "title": "Pavane pour une infante défunte", "artist": "Ravel · Thérèse Dussaut", "file": "ravel-pavane.mp3" },
+    { "title": "September", "artist": "Kai Engel", "file": "engel-september.mp3" },
+    { "title": "Träumerei", "artist": "Schumann", "file": "schumann-traumerei.mp3" },
+    { "title": "Goldberg Variations: Aria", "artist": "Bach · Kimiko Ishizaka", "file": "bach-goldberg-aria.mp3" },
+    { "title": "Amberlight", "artist": "Scott Buckley", "file": "buckley-amberlight.mp3" },
+    { "title": "Prelude in E minor, Op. 28 No. 4", "artist": "Chopin · Ivan Ilić", "file": "chopin-prelude-e-minor.mp3" },
+    { "title": "Arabesque No. 1", "artist": "Debussy · Patrizia Prati", "file": "debussy-arabesque-1.mp3" },
+    { "title": "Gymnopédie No. 3", "artist": "Satie", "file": "satie-gymnopedie-3.mp3" },
+    { "title": "Liebestraum No. 3", "artist": "Liszt", "file": "liszt-liebestraum-3.mp3" },
     { "title": "Nocturne in C-sharp minor, Op. posth.", "artist": "Chopin", "file": "chopin-nocturne-c-sharp-minor.mp3" },
-    { "title": "Clair de lune", "artist": "Debussy", "file": "debussy-clair-de-lune.mp3" },
+    { "title": "Gnossienne No. 3", "artist": "Satie · La Pianista", "file": "satie-gnossienne-3.mp3" },
     { "title": "Nocturne Op. 32 No. 1", "artist": "Chopin · Constantin Stephan", "file": "chopin-nocturne-op32-1.mp3" }
   ]
 }

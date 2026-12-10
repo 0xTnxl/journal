@@ -210,11 +210,14 @@ export function pageTitle(p: Page) {
 
 // ---------- page actions ----------
 
-export function newPage() {
+/** Adds a blank sheet at the end of the notebook. `open: false` creates it without turning to it yet. */
+export function newPage(open = true): string {
   const s = getState();
   const now = Date.now();
   const p: Page = { id: uid(), text: "", created: now, updated: now };
-  commit({ ...s, pages: [p, ...prune(s.pages, null)], current: p.id });
+  const pages = [p, ...prune(s.pages, open ? null : s.current)];
+  commit({ ...s, pages, current: open ? p.id : s.current });
+  return p.id;
 }
 
 export function select(id: string) {

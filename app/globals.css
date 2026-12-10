@@ -166,7 +166,7 @@ button:disabled {
 /* spiral binding: rings + punched holes, drawn with a mask so it follows the theme */
 .binding {
   position: absolute;
-  z-index: 4;
+  z-index: 8;
   top: 10px;
   bottom: 10px;
   left: -14px;
@@ -240,48 +240,155 @@ button:disabled {
   clip-path: polygon(0 8%, 4% 0, 8% 10%, 12% 0, 88% 0, 92% 8%, 96% 0, 100% 10%, 100% 92%, 96% 100%, 92% 90%, 88% 100%, 12% 100%, 8% 92%, 4% 100%, 0 90%);
 }
 
-/* how a page arrives */
-.fx-turn {
-  animation: turn 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+/* each layer holds one entry's stack of sheets */
+.layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
 }
-.fx-turn::after {
+.sheet {
+  transition:
+    transform 0.38s cubic-bezier(0.2, 0.8, 0.3, 1),
+    box-shadow 0.3s;
+}
+/* glued sheets underneath: the strip that peeks out is a handle */
+.sheet.behind {
+  cursor: pointer;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.08), 0 3px 8px rgba(0, 0, 0, 0.06);
+}
+.sheet.behind:hover {
+  box-shadow: var(--lift);
+}
+.peek {
+  background: linear-gradient(to bottom, transparent, var(--paper) 40%);
+  border-radius: 0 0 6px 2px;
+}
+
+/* ---- glue squeezed out between two sheets ---- */
+.glue-bead {
+  position: absolute;
+  z-index: 3;
+  left: 2.25rem;
+  right: 0.5rem;
+  bottom: -9px;
+  height: 14px;
+  overflow: visible;
+  pointer-events: none;
+}
+.glue-fill {
+  fill: var(--foreground);
+  opacity: 0.08;
+}
+.glue-shine {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.9;
+  stroke-dasharray: 60 30 90 40;
+}
+.squeeze {
+  transform-origin: 50% 0;
+  animation: squeeze 0.7s cubic-bezier(0.3, 1.3, 0.5, 1) 0.32s both;
+}
+@keyframes squeeze {
+  from {
+    transform: scale(0.2, 0);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.03, 1.5);
+  }
+}
+
+/* ---- page turning (driven from JS: rotateY around the rings) ---- */
+.notebook {
+  perspective: 2200px;
+}
+.turning {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  transform-origin: 0 50%;
+  transform-style: preserve-3d;
+  will-change: transform;
+  pointer-events: none;
+}
+.face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+/* the back of the turning sheet: blank paper, faint lines showing through */
+.face.back {
+  transform: rotateY(180deg);
+  background-color: var(--paper);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0 calc(2rem - 1px),
+    var(--line) calc(2rem - 1px) 2rem
+  );
+  background-position: 0 2.5rem;
+  border-radius: 6px 2px 2px 6px;
+  box-shadow: var(--shadow);
+  opacity: 0.95;
+}
+/* light falling across the curling sheet */
+.face-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  border-radius: 2px 6px 6px 2px;
+  background: linear-gradient(to left, rgba(0, 0, 0, 0.16), transparent 45%);
+}
+/* shadow the turning sheet casts on the page below */
+.flip-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  opacity: 0;
+  border-radius: 2px 6px 6px 2px;
+  background: linear-gradient(to right, rgba(0, 0, 0, 0.28), rgba(0, 0, 0, 0.06) 35%, transparent 70%);
+}
+
+/* ---- arriving / leaving sheets ---- */
+.fx-drop {
+  animation: drop 0.45s cubic-bezier(0.2, 0.8, 0.3, 1.2) both;
+}
+/* a sheet slapped onto the stack, pressed flat into the glue */
+.fx-glue {
+  animation: gluedown 0.75s cubic-bezier(0.3, 0.7, 0.3, 1) both;
+}
+/* peeled off the glue: corner lifts, sheet pulls free */
+.fx-peel {
+  transform-origin: 0 0;
+  animation: peel 0.52s cubic-bezier(0.5, 0, 0.7, 0.6) forwards;
+}
+.fx-peel::after,
+.fx-rip::after {
   content: "";
   position: absolute;
   inset: 0;
   pointer-events: none;
   border-radius: inherit;
-  background: linear-gradient(to left, rgba(0, 0, 0, 0.18), transparent 70%);
-  animation: shade 0.55s ease-out forwards;
+  animation: crease 0.9s ease-in forwards;
 }
-.fx-new {
-  animation: drop 0.45s cubic-bezier(0.2, 0.8, 0.3, 1.2) both;
+.fx-peel::after {
+  background: linear-gradient(315deg, rgba(0, 0, 0, 0.22), transparent 40%);
 }
-.fx-random {
-  animation: shuffle 0.6s cubic-bezier(0.2, 0.8, 0.3, 1.1) both;
+/* torn out of the spiral: tug, the top rips free first, then it falls */
+.fx-rip {
+  z-index: 25 !important;
+  transform-origin: 14px 100%;
+  animation: rip 0.95s cubic-bezier(0.45, 0, 0.7, 0.45) forwards;
 }
-.fx-glue {
-  animation: press 0.45s ease-out both;
-}
-.fx-glue .tape:last-of-type {
-  animation: stick 0.5s cubic-bezier(0.3, 1.4, 0.5, 1) 0.1s both;
-}
-.ripping {
-  z-index: 3;
-  transform-origin: 100% 0;
-  animation: rip 0.65s cubic-bezier(0.5, 0, 0.8, 0.4) forwards;
+.fx-rip::after {
+  background: linear-gradient(to right, rgba(0, 0, 0, 0.25), transparent 30%);
 }
 
-@keyframes turn {
-  from {
-    transform: perspective(1800px) rotateY(-70deg);
-    opacity: 0.3;
-  }
-}
-@keyframes shade {
-  to {
-    opacity: 0;
-  }
-}
 @keyframes drop {
   from {
     transform: translateY(-18px) rotate(-1.2deg) scale(1.02);
@@ -289,24 +396,39 @@ button:disabled {
     opacity: 0;
   }
 }
-@keyframes shuffle {
+@keyframes gluedown {
   0% {
-    transform: translateX(45%) rotate(7deg);
+    transform: translate(10px, -46px) rotate(-3.5deg) scale(1.035);
+    box-shadow: var(--lift);
     opacity: 0;
   }
-  60% {
-    transform: translateX(-2%) rotate(-1deg);
+  35% {
+    transform: translate(2px, -4px) rotate(-0.6deg) scale(1.01);
+    box-shadow: var(--lift);
     opacity: 1;
   }
-}
-@keyframes press {
-  40% {
-    transform: scale(0.985);
+  48% {
+    transform: scale(0.992, 0.985);
+  }
+  /* smoothed down by hand, left to right */
+  70% {
+    transform: skewX(0.4deg) scale(0.997);
+  }
+  100% {
+    transform: none;
   }
 }
-@keyframes stick {
-  from {
-    transform: translateX(-50%) rotate(var(--tr)) scale(1.35);
+@keyframes peel {
+  0% {
+    transform: none;
+  }
+  35% {
+    transform: perspective(900px) rotateX(-6deg) rotateZ(-1.5deg) translate(0, -6px);
+    box-shadow: var(--lift);
+  }
+  100% {
+    transform: perspective(900px) rotateX(-14deg) rotateZ(5deg) translate(28%, -14px);
+    box-shadow: var(--lift);
     opacity: 0;
   }
 }
@@ -314,12 +436,83 @@ button:disabled {
   0% {
     transform: none;
   }
-  18% {
-    transform: rotate(-1.5deg) translate(3px, -3px);
+  10% {
+    transform: rotate(0.8deg) translate(2px, 1px);
+  }
+  16% {
+    transform: rotate(0.3deg);
+  }
+  /* the tear runs down the perforation: the top swings free first */
+  48% {
+    transform: rotate(6.5deg) translate(12px, -6px);
+  }
+  58% {
+    transform: rotate(7.5deg) translate(18px, -3px);
   }
   100% {
-    transform: translate(35%, 80%) rotate(22deg);
+    transform: translate(42%, 105%) rotate(30deg);
     opacity: 0;
+  }
+}
+@keyframes crease {
+  from {
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
+/* stub left in the rings + paper crumbs falling out of the binding */
+.stub {
+  z-index: 24 !important;
+  animation: fade 0.3s ease-out both;
+}
+.crumbs {
+  position: absolute;
+  z-index: 26;
+  left: 4px;
+  top: 0;
+  bottom: 0;
+  width: 16px;
+  pointer-events: none;
+}
+.crumbs i {
+  position: absolute;
+  width: 5px;
+  height: 4px;
+  background: var(--paper);
+  box-shadow: 0 0 0 0.5px var(--line);
+  clip-path: polygon(0 0, 100% 30%, 60% 100%);
+  opacity: 0;
+  animation: crumb 0.9s ease-in forwards;
+}
+.crumbs i:nth-child(1) {
+  top: 12%;
+  animation-delay: 0.12s;
+}
+.crumbs i:nth-child(2) {
+  top: 31%;
+  left: 6px;
+  animation-delay: 0.22s;
+}
+.crumbs i:nth-child(3) {
+  top: 55%;
+  animation-delay: 0.36s;
+}
+.crumbs i:nth-child(4) {
+  top: 78%;
+  left: 8px;
+  animation-delay: 0.48s;
+}
+@keyframes crumb {
+  0% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(8px, 90px) rotate(200deg);
   }
 }
 
@@ -435,6 +628,9 @@ button:disabled {
 @media (prefers-reduced-motion: reduce) {
   .sheet,
   .sheet::after,
+  .turning,
+  .squeeze,
+  .crumbs i,
   .tape,
   .note,
   .draw *,
@@ -442,7 +638,8 @@ button:disabled {
     animation: none !important;
     stroke-dashoffset: 0;
   }
-  .ripping {
+  .fx-rip,
+  .fx-peel {
     opacity: 0;
   }
 }
