@@ -6,7 +6,7 @@ const DAY = 86_400_000;
 const TTL = 400 * DAY; // browsers cap cookie lifetime at ~400 days
 
 export type UserRec = { id: string; name: string; salt: string; hash: string; created: number };
-type Session = { uid: string; exp: number };
+type Session = { uid: string; exp?: number }; // exp: only on sessions created before they became permanent
 
 const sha = (t: string) => createHash("sha256").update(t).digest();
 const sessionKey = (t: string) => "session:" + sha(t).toString("hex");
@@ -62,14 +62,15 @@ function cookie(req: Request, value: string, maxAgeMs: number) {
   return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(maxAgeMs / 1000)}${https ? "; Secure" : ""}`;
 }
 
+// Sessions never expire on the server; they end only when you sign out on that device.
 async function putSession(t: string, s: Session) {
-  await store().set(sessionKey(t), JSON.stringify(s), { ex: (s.exp - Date.now()) / 1000 });
+  await store().set(sessionKey(t), JSON.stringify(s));
 }
 
 /** Creates a session and returns the Set-Cookie header value. */
 export async function startSession(req: Request, uid: string) {
   const t = randomBytes(32).toString("base64url");
-  await putSession(t, { uid, exp: Date.now() + TTL });
+  await putSession(t, { uid });
   return cookie(req, t, TTL);
 }
 
@@ -79,21 +80,19 @@ export async function endSession(req: Request) {
   return cookie(req, "", 0);
 }
 
-/** The signed-in user id, plus a refreshed cookie when the session was extended. */
+/**
+ * The signed-in user id, plus a refreshed cookie. Browsers cap cookies at ~400 days, so the
+ * cookie is re-issued on every check: as long as the app is opened once a year, you stay signed in.
+ */
 export async function getSession(req: Request): Promise<{ uid: string; setCookie?: string } | null> {
   const t = token(req);
   if (!t) return null;
   const raw = await store().get(sessionKey(t));
   if (!raw) return null;
   const s = JSON.parse(raw) as Session;
-  const now = Date.now();
-  if (s.exp < now) return null;
-  if (s.exp - now < TTL / 2) {
-    // sliding expiry: stays signed in as long as it's used twice a year
-    await putSession(t, { uid: s.uid, exp: now + TTL });
-    return { uid: s.uid, setCookie: cookie(req, t, TTL) };
-  }
-  return { uid: s.uid };
+  // sessions from before this change had an expiry: make them permanent
+  if (s.exp !== undefined) await putSession(t, { uid: s.uid });
+  return { uid: s.uid, setCookie: cookie(req, t, TTL) };
 }
 
 /** Rejects cross-site requests (on top of the SameSite cookie). */
