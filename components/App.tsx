@@ -18,6 +18,20 @@ export default function App() {
   useBoardAutoRefresh(s !== null);
   useAutoSync(!!s && !!s.owner && !s.authLost);
 
+  // iOS Safari ignores user-scalable=no, so stop pinch-zoom gestures directly
+  useEffect(() => {
+    const stop = (e: Event) => e.preventDefault();
+    const pinch = (e: TouchEvent) => e.touches.length > 1 && e.preventDefault();
+    document.addEventListener("gesturestart", stop, { passive: false });
+    document.addEventListener("gesturechange", stop, { passive: false });
+    document.addEventListener("touchmove", pinch, { passive: false });
+    return () => {
+      document.removeEventListener("gesturestart", stop);
+      document.removeEventListener("gesturechange", stop);
+      document.removeEventListener("touchmove", pinch);
+    };
+  }, []);
+
   useEffect(() => {
     if (!("serviceWorker" in navigator) || process.env.NODE_ENV !== "production") return;
     navigator.serviceWorker.register("/sw.js").then(async () => {
@@ -53,8 +67,8 @@ export default function App() {
               : s.owner.name;
 
   return (
-    <div className="flex h-dvh flex-col">
-      <header className="flex items-center gap-1 border-b border-line px-2 py-2">
+    <div className="flex h-dvh flex-col pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
+      <header className="flex items-center gap-1 border-b border-line px-2 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-2">
         <button className={tabBtn("pages")} onClick={() => setTab("pages")}>
           pages
         </button>
@@ -68,7 +82,7 @@ export default function App() {
       <main className="min-h-0 flex-1">
         {tab === "pages" ? <Pages s={s} /> : tab === "board" ? <Board s={s} /> : <Account s={s} />}
       </main>
-      <footer className="flex items-center border-t border-line py-2">
+      <footer className="flex items-center border-t border-line pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
         <Player />
       </footer>
     </div>

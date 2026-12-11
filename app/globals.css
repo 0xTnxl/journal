@@ -47,10 +47,43 @@
   --font-serif: ui-serif, Georgia, Cambria, "Times New Roman", serif;
 }
 
+/* ---- behave like an app, not a web page ---- */
 html,
 body {
-  /* sideways swipes turn pages; don't let the browser use them for back/forward */
-  overscroll-behavior-x: none;
+  /* no rubber-band bounce, no swipe-to-go-back; the app's own panels still scroll */
+  overscroll-behavior: none;
+  /* no double-tap zoom (taps also respond instantly) */
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+@media (pointer: coarse) {
+  html,
+  body {
+    /* the shell is fixed to the screen; only inner panels scroll */
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+  }
+  /* iOS zooms into any field with text under 16px when you tap it */
+  input,
+  select,
+  textarea {
+    font-size: max(16px, 1em);
+  }
+  /* no long-press callouts, text selection or grey tap flashes on controls */
+  button,
+  select,
+  label,
+  header,
+  footer {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+* {
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
