@@ -262,47 +262,6 @@ export default function Pages({ s }: { s: State }) {
   const recent = [...all].sort((a, b) => b.updated - a.updated);
   const topOf = (e: Entry) => e.members[e.members.length - 1].id;
 
-  /*
-   * Swipe gestures use native listeners for two reasons:
-   *  - they must be non-passive to claim sideways swipes (otherwise the browser uses them for back/forward)
-   *  - the sheet under the finger is replaced when the turn starts, and the browser keeps sending the
-   *    rest of the gesture to that detached element, so move/end are attached to the touched element itself.
-   * They call the latest handlers through `gesture`, so they always see the current state.
-   */
-  const gesture = useRef({ start: onTouchStart, move: onTouchMove, end: onTouchEnd });
-  useLayoutEffect(() => {
-    gesture.current = { start: onTouchStart, move: onTouchMove, end: onTouchEnd };
-  });
-  useEffect(() => {
-    const el = bookRef.current;
-    if (!el) return;
-    const start = (e: globalThis.TouchEvent) => {
-      gesture.current.start(e);
-      if (!touch.current) return;
-      const target = e.target as EventTarget;
-      const move = (ev: globalThis.TouchEvent) => {
-        const t = touch.current;
-        if (t && ev.cancelable) {
-          const dx = ev.touches[0].clientX - t.x;
-          const dy = ev.touches[0].clientY - t.y;
-          if (t.axis === "x" || (!t.axis && Math.abs(dx) >= 12 && Math.abs(dx) > Math.abs(dy) * 1.3)) ev.preventDefault();
-        }
-        gesture.current.move(ev);
-      };
-      const end = (ev: globalThis.TouchEvent) => {
-        target.removeEventListener("touchmove", move as EventListener);
-        target.removeEventListener("touchend", end as EventListener);
-        target.removeEventListener("touchcancel", end as EventListener);
-        gesture.current.end(ev);
-      };
-      target.addEventListener("touchmove", move as EventListener, { passive: false });
-      target.addEventListener("touchend", end as EventListener);
-      target.addEventListener("touchcancel", end as EventListener);
-    };
-    el.addEventListener("touchstart", start, { passive: true });
-    return () => el.removeEventListener("touchstart", start);
-  }, []);
-
   // always have a page to write on
   useLayoutEffect(() => {
     if (!cur && !flip) {
@@ -420,6 +379,47 @@ export default function Pages({ s }: { s: State }) {
     const along = flip.dir === 1 ? -v : v;
     settle(prog.current > 0.38 || along > 0.45);
   }
+
+  /*
+   * Swipe gestures use native listeners for two reasons:
+   *  - they must be non-passive to claim sideways swipes (otherwise the browser uses them for back/forward)
+   *  - the sheet under the finger is replaced when the turn starts, and the browser keeps sending the
+   *    rest of the gesture to that detached element, so move/end are attached to the touched element itself.
+   * They call the latest handlers through `gesture`, so they always see the current state.
+   */
+  const gesture = useRef({ start: onTouchStart, move: onTouchMove, end: onTouchEnd });
+  useLayoutEffect(() => {
+    gesture.current = { start: onTouchStart, move: onTouchMove, end: onTouchEnd };
+  });
+  useEffect(() => {
+    const el = bookRef.current;
+    if (!el) return;
+    const start = (e: globalThis.TouchEvent) => {
+      gesture.current.start(e);
+      if (!touch.current) return;
+      const target = e.target as EventTarget;
+      const move = (ev: globalThis.TouchEvent) => {
+        const t = touch.current;
+        if (t && ev.cancelable) {
+          const dx = ev.touches[0].clientX - t.x;
+          const dy = ev.touches[0].clientY - t.y;
+          if (t.axis === "x" || (!t.axis && Math.abs(dx) >= 12 && Math.abs(dx) > Math.abs(dy) * 1.3)) ev.preventDefault();
+        }
+        gesture.current.move(ev);
+      };
+      const end = (ev: globalThis.TouchEvent) => {
+        target.removeEventListener("touchmove", move as EventListener);
+        target.removeEventListener("touchend", end as EventListener);
+        target.removeEventListener("touchcancel", end as EventListener);
+        gesture.current.end(ev);
+      };
+      target.addEventListener("touchmove", move as EventListener, { passive: false });
+      target.addEventListener("touchend", end as EventListener);
+      target.addEventListener("touchcancel", end as EventListener);
+    };
+    el.addEventListener("touchstart", start, { passive: true });
+    return () => el.removeEventListener("touchstart", start);
+  }, []);
 
   // ---- other actions ----
 

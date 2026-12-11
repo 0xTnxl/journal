@@ -32,7 +32,10 @@ Sign in (top right) to sync pages and the board across devices. Without an accou
 - Signing out needs a connection (so nothing unsynced is lost) and removes the journal from that device.
 - Passwords are hashed with scrypt. Sessions are HttpOnly cookies that last 400 days and renew while you use them.
 
-Accounts and synced data live in `data/db.json` (or `DATA_DIR`). **Back this file up.** It needs a server with a persistent disk (your computer, a home server, a VPS). Serverless hosts like Vercel won't keep it.
+### Where accounts and synced pages are stored
+
+- **On Vercel:** Upstash Redis. In the Vercel dashboard open the project → **Storage** → **Upstash for Redis** (free tier is plenty) → connect it to this project → **redeploy**. That adds `KV_REST_API_URL` / `KV_REST_API_TOKEN` automatically (`UPSTASH_REDIS_REST_URL` / `_TOKEN` also work). Without it, sign-up shows "No database connected" instead of failing.
+- **Locally or on your own server:** a JSON file at `data/kv.json` (or `DATA_DIR`). **Back it up.** An old `data/db.json` from the first version is converted automatically.
 
 ### Using it from your phone
 
