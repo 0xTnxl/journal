@@ -81,7 +81,15 @@ export async function POST(req: Request) {
       { status: 501 },
     );
   }
-  const base = (process.env.LLM_BASE_URL ?? "https://api.openai.com/v1").replace(/\/$/, "");
+  const key = process.env.LLM_API_KEY?.trim();
+  // Gemini: a gemini/gemma model, or a Google key ("AIza…" or the newer "AQ.…").
+  // Use Gemini's OpenAI-compatible endpoint unless LLM_BASE_URL says otherwise.
+  const isGeminiKey = !!key && /^(AIza|AQ\.)/.test(key);
+  const gemini = /^(models\/)?(gemini|gemma)/i.test(model) || isGeminiKey;
+  const base = (
+    process.env.LLM_BASE_URL?.trim() ||
+    (gemini ? "https://generativelanguage.googleapis.com/v1beta/openai" : "https://api.openai.com/v1")
+  ).replace(/\/$/, "");
 
   let body: { pages?: { text?: unknown; updated?: unknown }[]; today?: unknown };
   try {
@@ -102,38 +110,56 @@ export async function POST(req: Request) {
   }
   if (!parts.length) return Response.json({ error: "No pages to read." }, { status: 400 });
 
-  try {
-    const res = await fetch(`${base}/chat/completions`, {
+  const messages = [
+    { role: "system", content: SYSTEM },
+    { role: "user", content: `Today is ${str(body.today, 100)}.\n\n${parts.join("\n\n")}` },
+  ];
+  const ask = (strictJson: boolean, signal: AbortSignal) =>
+    fetch(`${base}/chat/completions`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        ...(process.env.LLM_API_KEY ? { authorization: `Bearer ${process.env.LLM_API_KEY}` } : {}),
+        ...(key ? { authorization: `Bearer ${key}` } : {}),
       },
       body: JSON.stringify({
-        model,
+        model: model.trim(),
         temperature: 0.2,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: SYSTEM },
-          { role: "user", content: `Today is ${str(body.today, 100)}.\n\n${parts.join("\n\n")}` },
-        ],
+        ...(strictJson ? { response_format: { type: "json_object" } } : {}),
+        messages,
       }),
-      signal: AbortSignal.timeout(90_000),
+      signal,
     });
+
+  try {
+    const signal = AbortSignal.timeout(90_000);
+    let res = await ask(true, signal);
+    // some OpenAI-compatible services reject response_format: ask again without it (the prompt already demands JSON)
+    if (res.status === 400) {
+      const peek = await res.clone().text();
+      if (/response_format|json_object|mime/i.test(peek)) res = await ask(false, signal);
+    }
     if (!res.ok) {
       // pass on the provider's reason (wrong key, unknown model, no credit…) without echoing anything secret
       const detail = await res.json().catch(() => null);
       const why = str(detail?.error?.message ?? detail?.error ?? detail?.message, 200);
       console.error(`board: LLM ${res.status} from ${new URL(base).host} model=${model}: ${why}`);
+      const hint =
+        isGeminiKey && !/gemini|gemma/i.test(model)
+          ? ` LLM_MODEL is "${model}", but the key is a Gemini key: set LLM_MODEL to a Gemini model, e.g. gemini-2.5-flash.`
+          : " Check LLM_MODEL, LLM_API_KEY and LLM_BASE_URL in Vercel.";
       return Response.json(
-        { error: `The AI service said no (${res.status}${why ? `: ${why}` : ""}). Check LLM_MODEL, LLM_API_KEY and LLM_BASE_URL in Vercel.` },
+        { error: `The AI service said no (${res.status}${why ? `: ${why}` : ""}).${hint}` },
         { status: 502 },
       );
     }
 
     const data = await res.json();
     const content: string = data?.choices?.[0]?.message?.content ?? "";
-    const json = content.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+    // tolerate ```json fences or a sentence around the object
+    const fenced = content.replace(/^\s*```(?:json)?\s*/i, "").replace(/\s*```\s*$/, "");
+    const start = fenced.indexOf("{");
+    const end = fenced.lastIndexOf("}");
+    const json = start >= 0 && end > start ? fenced.slice(start, end + 1) : fenced;
     return Response.json({ board: clean(JSON.parse(json)) });
   } catch (e) {
     console.error("board: LLM request failed", e);

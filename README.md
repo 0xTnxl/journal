@@ -43,7 +43,7 @@ Sign in (top right) to sync pages and the board across devices. Without an accou
 
 ## Board
 
-Requires signing in (so nobody else can spend your LLM key). Builds automatically when it's more than 2h old and your pages have changed, as long as you're online. **redraw** forces an update. Your pages are sent to `/api/board`, which calls any OpenAI-compatible endpoint. For full privacy, use a local Ollama model.
+Requires signing in (so nobody else can spend your LLM key). Builds automatically when it's more than 2h old and your pages have changed, as long as you're online. **redraw** forces an update. Your pages are sent to `/api/board`, which calls any OpenAI-compatible endpoint. With a `gemini-*` model (e.g. `LLM_MODEL=gemini-3.1-flash-lite`) and a Google AI Studio key it uses Gemini automatically; set `LLM_BASE_URL` only for other providers. For full privacy, use a local Ollama model.
 
 ## Music
 
