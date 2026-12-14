@@ -32,6 +32,11 @@ export const useSyncStatus = () =>
 
 /** True once this tab has pulled from the server (the board waits for it). */
 export let syncedOnce = false;
+/** True once this tab got any answer (or a network failure) from the server. */
+export let syncTried = false;
+/** Why the last sync failed, in words. */
+let syncError: string | null = null;
+export const getSyncError = () => syncError;
 
 const isPage = (d: unknown): d is Page =>
   !!d && typeof d === "object" && typeof (d as Page).id === "string" && typeof (d as Page).text === "string";
@@ -118,18 +123,32 @@ async function once() {
       body: JSON.stringify({ cursor: s.cursor, changes }),
     });
   } catch {
+    syncTried = true;
+    syncError = navigator.onLine ? "Couldn't reach the server." : null;
     return setStatus(navigator.onLine ? "error" : "offline");
   }
+  syncTried = true;
   if (getState().owner?.id !== s.owner.id) return; // signed out meanwhile
   if (res.status === 401) {
     replace({ ...getState(), authLost: true });
     return setStatus("idle");
   }
-  const reply: Reply | null = res.ok ? await res.json().catch(() => null) : null;
-  if (!reply) return setStatus("error");
+  if (!res.ok) {
+    // keep the server's reason (e.g. "No database connected…") so it can be shown
+    const j = await res.json().catch(() => null);
+    syncError = j?.error ? `${j.error} (${res.status})` : `Server error (${res.status}).`;
+    subs.forEach((f) => f());
+    return setStatus("error");
+  }
+  const reply: Reply | null = await res.json().catch(() => null);
+  if (!reply) {
+    syncError = "The server sent back something unreadable.";
+    return setStatus("error");
+  }
 
   apply(reply, sent, skipped);
   syncedOnce = true;
+  syncError = null;
   setStatus("synced");
 }
 

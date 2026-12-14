@@ -1,6 +1,24 @@
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { getState, setBoard, type Page } from "./store";
-import { syncedOnce } from "./sync";
+import { syncedOnce, syncTried } from "./sync";
+
+// last outcome of a board build (automatic or manual), so failures are visible instead of silent
+let lastError: string | null = null;
+const errSubs = new Set<() => void>();
+function setLastError(e: string | null) {
+  if (e === lastError) return;
+  lastError = e;
+  errSubs.forEach((f) => f());
+}
+export const useBoardError = () =>
+  useSyncExternalStore(
+    (f) => {
+      errSubs.add(f);
+      return () => void errSubs.delete(f);
+    },
+    () => lastError,
+    () => null,
+  );
 
 const INTERVAL = 2 * 60 * 60 * 1000; // new episode at most every 2 hours
 const RETRY_AFTER_FAIL = 30 * 60 * 1000;
@@ -27,8 +45,9 @@ let lastTry = 0;
 export async function refreshBoard(force = false): Promise<string | null> {
   const s = getState();
   if (!s.owner || s.authLost) return force ? "Sign in to build the board." : null;
-  // wait for the first sync so another device's fresh board isn't rebuilt needlessly
-  if (!force && !syncedOnce) return null;
+  // wait for the first sync attempt so another device's fresh board isn't rebuilt needlessly,
+  // but don't wait forever: if sync is failing, build from what's on this device
+  if (!force && !syncedOnce && !syncTried) return null;
   const pages = s.pages.filter((p) => !p.torn && p.text.trim());
   if (!pages.length) return force ? "Write something first." : null;
   if (!navigator.onLine) return force ? "You're offline. The board will update when you're back." : null;
@@ -58,7 +77,12 @@ export async function refreshBoard(force = false): Promise<string | null> {
       body: JSON.stringify({ pages: send, today: new Date().toString() }),
     });
     const json = await res.json().catch(() => ({}));
-    if (!res.ok || !json.board) return json.error ?? `Board update failed (${res.status}).`;
+    if (!res.ok || !json.board) {
+      const e = json.error ?? `Board update failed (${res.status}).`;
+      setLastError(e);
+      return e;
+    }
+    setLastError(null);
 
     // keep check-offs when the LLM returns the same task again
     const prev = new Map((getState().board?.tasks ?? []).map((t) => [t.text.toLowerCase(), t]));
@@ -73,6 +97,7 @@ export async function refreshBoard(force = false): Promise<string | null> {
     });
     return null;
   } catch {
+    setLastError("Couldn't reach the server.");
     return "Couldn't reach the server.";
   } finally {
     inflight = false;

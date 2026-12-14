@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useBoardAutoRefresh } from "@/lib/board";
+import { refreshBoard, useBoardAutoRefresh } from "@/lib/board";
 import { useStore } from "@/lib/store";
 import { pending, useAutoSync, useSyncStatus } from "@/lib/sync";
 import Account from "./Account";
@@ -16,6 +16,10 @@ export default function App() {
   const status = useSyncStatus();
   const [tab, setTab] = useState<Tab>("pages");
   useBoardAutoRefresh(s !== null);
+  // check the board as soon as the first sync finishes, instead of waiting for the 5-minute timer
+  useEffect(() => {
+    if (status === "synced" || status === "error") void refreshBoard();
+  }, [status]);
   useAutoSync(!!s && !!s.owner && !s.authLost);
 
   // iOS Safari ignores user-scalable=no, so stop pinch-zoom gestures directly

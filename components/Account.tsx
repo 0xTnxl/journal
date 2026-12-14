@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { signIn, signOut } from "@/lib/account";
 import type { State } from "@/lib/store";
-import { pending, sync, useSyncStatus } from "@/lib/sync";
+import { getSyncError, pending, sync, useSyncStatus } from "@/lib/sync";
 
 const input =
   "w-full border-b border-line bg-transparent py-2 outline-none placeholder:text-mute focus:border-foreground";
@@ -34,7 +34,7 @@ export default function Account({ s }: { s: State }) {
           {status === "offline"
             ? "offline · changes sync when you're back"
             : status === "error"
-              ? "last sync failed · will retry"
+              ? `last sync failed · will retry${getSyncError() ? ` · ${getSyncError()}` : ""}`
               : n
                 ? `${n} change(s) waiting to sync`
                 : "everything synced"}

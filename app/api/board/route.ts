@@ -120,13 +120,27 @@ export async function POST(req: Request) {
       }),
       signal: AbortSignal.timeout(90_000),
     });
-    if (!res.ok) return Response.json({ error: `LLM error (${res.status}).` }, { status: 502 });
+    if (!res.ok) {
+      // pass on the provider's reason (wrong key, unknown model, no credit…) without echoing anything secret
+      const detail = await res.json().catch(() => null);
+      const why = str(detail?.error?.message ?? detail?.error ?? detail?.message, 200);
+      console.error(`board: LLM ${res.status} from ${new URL(base).host} model=${model}: ${why}`);
+      return Response.json(
+        { error: `The AI service said no (${res.status}${why ? `: ${why}` : ""}). Check LLM_MODEL, LLM_API_KEY and LLM_BASE_URL in Vercel.` },
+        { status: 502 },
+      );
+    }
 
     const data = await res.json();
     const content: string = data?.choices?.[0]?.message?.content ?? "";
     const json = content.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
     return Response.json({ board: clean(JSON.parse(json)) });
-  } catch {
-    return Response.json({ error: "LLM request failed or returned invalid JSON." }, { status: 502 });
+  } catch (e) {
+    console.error("board: LLM request failed", e);
+    const timeout = e instanceof Error && e.name === "TimeoutError";
+    return Response.json(
+      { error: timeout ? "The AI service took too long. Try redraw." : "The AI service failed or sent back something unreadable." },
+      { status: 502 },
+    );
   }
 }

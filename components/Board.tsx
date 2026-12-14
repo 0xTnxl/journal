@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { refreshBoard } from "@/lib/board";
+import { refreshBoard, useBoardError } from "@/lib/board";
 import { toggleTask, type Panel, type State } from "@/lib/store";
 
 function ago(t: number) {
@@ -76,8 +76,11 @@ function Strip({ panels }: { panels: Panel[] }) {
 
 export default function Board({ s }: { s: State }) {
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const [manualErr, setErr] = useState<string | null>(null);
+  const autoErr = useBoardError(); // failures from the automatic builds, which used to be silent
+  const err = manualErr ?? autoErr;
   const b = s.board;
+  const written = s.pages.some((p) => !p.torn && p.text.trim());
 
   async function refresh() {
     setBusy(true);
@@ -106,11 +109,15 @@ export default function Board({ s }: { s: State }) {
           </Note>
         )}
 
-        {!b && (
+        {!b && !err && (
           <Note id="empty" order={0} fix="taped" className="sticky-note mx-auto max-w-xs p-6 pt-8 font-serif italic">
-            {s.owner
-              ? "Write a few pages and the first episode gets drawn from them."
-              : "Sign in and your pages become a comic strip (plus the to-do list you were avoiding)."}
+            {!s.owner
+              ? "Sign in and your pages become a comic strip (plus the to-do list you were avoiding)."
+              : s.authLost
+                ? "Sign in again and the next episode gets drawn."
+                : written
+                  ? "The first episode is being drawn. Or press redraw."
+                  : "Write a few pages and the first episode gets drawn from them."}
           </Note>
         )}
 
