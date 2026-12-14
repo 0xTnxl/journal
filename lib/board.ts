@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { getState, setBoard, type Page } from "./store";
+import { getState, setBoard, withNewEpisode, type Page } from "./store";
 import { syncedOnce, syncTried } from "./sync";
 
 // last outcome of a board build (automatic or manual), so failures are visible instead of silent
@@ -85,16 +85,20 @@ export async function refreshBoard(force = false): Promise<string | null> {
     setLastError(null);
 
     // keep check-offs when the LLM returns the same task again
-    const prev = new Map((getState().board?.tasks ?? []).map((t) => [t.text.toLowerCase(), t]));
-    setBoard({
-      ...json.board,
-      tasks: json.board.tasks.map((t: { text: string; due?: string }) => {
-        const p = prev.get(t.text.toLowerCase());
-        return { ...t, done: p?.done ?? false, doneAt: p?.doneAt };
+    const old = getState().board;
+    const prev = new Map((old?.tasks ?? []).map((t) => [t.text.toLowerCase(), t]));
+    // the episode being replaced is kept as a snapshot, not thrown away
+    setBoard(
+      withNewEpisode(old, {
+        ...json.board,
+        tasks: json.board.tasks.map((t: { text: string; due?: string }) => {
+          const p = prev.get(t.text.toLowerCase());
+          return { ...t, done: p?.done ?? false, doneAt: p?.doneAt };
+        }),
+        at: Date.now(),
+        basis,
       }),
-      at: Date.now(),
-      basis,
-    });
+    );
     return null;
   } catch {
     setLastError("Couldn't reach the server.");

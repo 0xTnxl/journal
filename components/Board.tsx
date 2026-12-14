@@ -2,7 +2,10 @@
 
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { refreshBoard, useBoardError } from "@/lib/board";
-import { toggleTask, type Panel, type State } from "@/lib/store";
+import { toggleTask, type Episode, type Panel, type State } from "@/lib/store";
+
+const when = (t: number) =>
+  new Date(t).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 function ago(t: number) {
   const m = Math.round((Date.now() - t) / 60000);
@@ -79,30 +82,67 @@ export default function Board({ s }: { s: State }) {
   const [manualErr, setErr] = useState<string | null>(null);
   const autoErr = useBoardError(); // failures from the automatic builds, which used to be silent
   const err = manualErr ?? autoErr;
-  const b = s.board;
   const written = s.pages.some((p) => !p.torn && p.text.trim());
+
+  // every episode, newest first: the live board, then the snapshots it replaced
+  const episodes: Episode[] = s.board ? [s.board, ...(s.board.past ?? [])] : [];
+  const [viewing, setViewing] = useState<number | null>(null); // `at` of the episode on screen; null = latest
+  const idx = Math.max(0, viewing === null ? 0 : episodes.findIndex((e) => e.at === viewing));
+  const b = episodes[idx] ?? null;
+  const live = idx === 0; // only the latest episode's tasks can be ticked
+  const go = (i: number) => setViewing(i <= 0 ? null : (episodes[i]?.at ?? null));
 
   async function refresh() {
     setBusy(true);
-    setErr(await refreshBoard(true));
+    const e = await refreshBoard(true);
+    setErr(e);
+    if (!e) setViewing(null); // show the episode that was just drawn
     setBusy(false);
   }
 
   let order = 0; // stagger: notes get pinned one after another
+  const btn = "bg-paper px-2 py-1 shadow-sm hover:bg-foreground hover:text-background";
+  const n = episodes.length;
 
   return (
     <div className="cork h-full overflow-y-auto">
       <div className="mx-auto max-w-3xl px-5 py-6 md:px-8">
-        <div className="mb-8 flex items-center justify-between text-mute">
-          <span>{b ? `drawn ${ago(b.at)} · new episode every 2h` : "an empty board"}</span>
-          <button
-            className="bg-paper px-2 py-1 shadow-sm hover:bg-foreground hover:text-background"
-            onClick={refresh}
-            disabled={busy}
-          >
+        <div className="mb-4 flex items-center justify-between gap-3 text-mute">
+          <span>
+            {!b ? "an empty board" : live ? `drawn ${ago(b.at)} · new episode every 2h` : `a rerun · drawn ${when(b.at)}`}
+          </span>
+          <button className={btn} onClick={refresh} disabled={busy}>
             {busy ? "drawing…" : "redraw"}
           </button>
         </div>
+
+        {n > 1 && (
+          <nav className="mb-8 flex items-center justify-center gap-1 text-mute" aria-label="Episodes">
+            <button className={`${btn} shrink-0 whitespace-nowrap`} onClick={() => go(idx + 1)} disabled={idx >= n - 1} aria-label="Older episode">
+              ‹ older
+            </button>
+            <select
+              className="min-w-0 flex-1 truncate bg-paper px-2 py-1 shadow-sm sm:max-w-xs sm:flex-none"
+              value={b?.at}
+              onChange={(e) => go(episodes.findIndex((x) => x.at === Number(e.target.value)))}
+              aria-label="Jump to an episode"
+            >
+              {episodes.map((e, i) => (
+                <option key={e.at} value={e.at}>
+                  ep. {n - i} · {e.title || "untitled"} · {when(e.at)}
+                </option>
+              ))}
+            </select>
+            <button className={`${btn} shrink-0 whitespace-nowrap`} onClick={() => go(idx - 1)} disabled={live} aria-label="Newer episode">
+              newer ›
+            </button>
+            {!live && (
+              <button className={`${btn} shrink-0 whitespace-nowrap`} onClick={() => go(0)}>
+                latest
+              </button>
+            )}
+          </nav>
+        )}
         {err && (
           <Note id="err" order={0} fix="pin" className="mx-auto mb-8 max-w-sm px-4 pt-5 pb-4">
             {err}
@@ -152,11 +192,12 @@ export default function Board({ s }: { s: State }) {
                   <ul>
                     {b.tasks.map((t, i) => (
                       <li key={i} className="leading-7">
-                        <label className="flex cursor-pointer items-start gap-3">
+                        <label className={`flex items-start gap-3 ${live ? "cursor-pointer" : "cursor-default"}`}>
                           <input
                             type="checkbox"
                             checked={t.done}
-                            onChange={() => toggleTask(i)}
+                            disabled={!live}
+                            onChange={() => live && toggleTask(i)}
                             className="peer sr-only"
                           />
                           <span className="mt-1.5 grid size-4 shrink-0 place-items-center border-[1.5px] border-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2">

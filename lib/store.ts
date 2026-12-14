@@ -21,7 +21,19 @@ export type Board = {
   ideas: string[];
   at: number; // when generated
   basis: string; // fingerprint of the pages it was generated from
+  past?: Episode[]; // earlier episodes, newest first (kept inside the board so they sync with it)
 };
+/** A snapshot of an earlier board. */
+export type Episode = Omit<Board, "past">;
+
+export const MAX_EPISODES = 60; // ~3 KB each; keeps the synced board record small
+
+/** Puts a new episode on the board; the one it replaces is kept in `past`. */
+export function withNewEpisode(prev: Board | null, next: Episode): Board {
+  if (!prev) return { ...next, past: [] };
+  const { past = [], ...current } = prev;
+  return { ...next, past: [current, ...past].slice(0, MAX_EPISODES) };
+}
 export type User = { id: string; name: string };
 export type State = {
   pages: Page[]; // includes torn pages (torn is set)

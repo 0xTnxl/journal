@@ -40,7 +40,7 @@ export default function Account({ s }: { s: State }) {
                 : "everything synced"}
         </p>
         <div className="flex gap-2">
-          <button className={btn} onClick={() => void sync()} disabled={busy || status === "syncing"}>
+          <button className={btn} onClick={() => void sync(true)} disabled={busy || status === "syncing"}>
             {status === "syncing" ? "syncing…" : "sync now"}
           </button>
           <button className={btn} onClick={() => run(signOut)} disabled={busy}>

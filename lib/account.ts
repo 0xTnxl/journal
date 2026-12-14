@@ -45,13 +45,13 @@ export async function signIn(
     if (s.board) dirty.push("board");
     replace({ ...s, owner: user, authLost: false, cursor: 0, revs: {}, dirty });
   }
-  void sync();
+  void sync(true);
   return null;
 }
 
 export async function signOut(): Promise<string | null> {
   if (!navigator.onLine) return "You're offline. Go online to sign out (your changes need to sync first).";
-  await sync();
+  await sync(true);
   const n = pending(getState());
   if (n && !confirm(`${n} change(s) haven't synced and will be lost from this device. Sign out anyway?`)) return null;
   try {

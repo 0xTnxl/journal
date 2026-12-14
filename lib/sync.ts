@@ -1,5 +1,16 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { blank, getState, replace, setCommitListener, uid, type Board, type Page, type State } from "./store";
+import {
+  blank,
+  getState,
+  MAX_EPISODES,
+  replace,
+  setCommitListener,
+  uid,
+  type Board,
+  type Episode,
+  type Page,
+  type State,
+} from "./store";
 
 /*
  * Offline-first sync. Every page ("p:<id>") and the board ("board") is a record
@@ -68,14 +79,43 @@ function mergeBoard(mine: Board | null, theirs: Board | null): Board | null {
     const o = byText.get(t.text.toLowerCase());
     return o && (o.doneAt ?? 0) > (t.doneAt ?? 0) ? { ...t, done: o.done, doneAt: o.doneAt } : t;
   });
-  const merged = { ...base, tasks };
+  // keep every episode either device has seen: both histories, plus the losing current episode
+  const eps = new Map<number, Episode>();
+  for (const e of [...(base.past ?? []), ...(other.past ?? [])]) if (!eps.has(e.at)) eps.set(e.at, e);
+  const { past: _drop, ...otherCurrent } = other;
+  void _drop;
+  if (otherCurrent.at !== base.at && !eps.has(otherCurrent.at)) eps.set(otherCurrent.at, otherCurrent);
+  eps.delete(base.at);
+  const past = [...eps.values()].sort((a, b) => b.at - a.at).slice(0, MAX_EPISODES);
+  const merged = { ...base, tasks, past };
   return JSON.stringify(merged) === JSON.stringify(theirs) ? theirs : merged;
 }
 
 let running: Promise<void> | null = null;
 let again = false;
 
-export function sync(): Promise<void> {
+// After a network failure, wait longer before the next automatic try (5s, 10s, 20s … up to 5 min),
+// so a bad connection isn't hammered on every keystroke. Your writing is safe on the device meanwhile.
+const BACKOFF_MIN = 5_000;
+const BACKOFF_MAX = 5 * 60_000;
+let backoff = 0;
+let nextTry = 0;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+function failed() {
+  backoff = Math.min(BACKOFF_MAX, backoff ? backoff * 2 : BACKOFF_MIN);
+  nextTry = Date.now() + backoff;
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => void sync(), backoff); // recover on its own
+}
+function succeeded() {
+  backoff = 0;
+  nextTry = 0;
+  clearTimeout(retryTimer);
+}
+
+/** `force`: ignore the backoff (the "sync now" button, or the device just came back online). */
+export function sync(force = false): Promise<void> {
+  if (!force && Date.now() < nextTry) return Promise.resolve();
   if (running) {
     again = true;
     return running;
@@ -121,13 +161,20 @@ async function once() {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ cursor: s.cursor, changes }),
+      // don't hang for minutes on a dead connection
+      signal: AbortSignal.timeout(20_000),
     });
-  } catch {
+  } catch (e) {
     syncTried = true;
-    syncError = navigator.onLine ? "Couldn't reach the server." : null;
+    failed();
+    const timedOut = e instanceof Error && e.name === "TimeoutError";
+    syncError = !navigator.onLine
+      ? null
+      : `${timedOut ? "The server didn't answer in time" : "Couldn't reach the server"} · retrying in ${Math.round(backoff / 1000)}s`;
     return setStatus(navigator.onLine ? "error" : "offline");
   }
   syncTried = true;
+  succeeded(); // the server answered: the connection works
   if (getState().owner?.id !== s.owner.id) return; // signed out meanwhile
   if (res.status === 401) {
     replace({ ...getState(), authLost: true });
@@ -235,6 +282,7 @@ export function useAutoSync(active: boolean) {
   useEffect(() => {
     if (!active) return;
     const run = () => void sync();
+    const back = () => void sync(true); // connection just returned: try right away
     let soon: ReturnType<typeof setTimeout> | undefined;
     setCommitListener(() => {
       clearTimeout(soon);
@@ -242,7 +290,7 @@ export function useAutoSync(active: boolean) {
     });
     const offline = () => setStatus("offline");
     const every = setInterval(() => document.visibilityState === "visible" && run(), 60_000);
-    addEventListener("online", run);
+    addEventListener("online", back);
     addEventListener("offline", offline);
     document.addEventListener("visibilitychange", run);
     run();
@@ -250,7 +298,7 @@ export function useAutoSync(active: boolean) {
       setCommitListener(null);
       clearTimeout(soon);
       clearInterval(every);
-      removeEventListener("online", run);
+      removeEventListener("online", back);
       removeEventListener("offline", offline);
       document.removeEventListener("visibilitychange", run);
     };
